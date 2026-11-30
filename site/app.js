@@ -1,4 +1,5 @@
 import { LINES, STATIONS } from "./data.js";
+import { NOTES } from "./notes.js";
 
 const P = "himh1:";                       // storage prefix for this app
 const $ = (s, el = document) => el.querySelector(s);
@@ -79,6 +80,17 @@ function buzz(ms = 30) { try { navigator.vibrate && navigator.vibrate(ms); } cat
 const heartsHTML = (h) => "♥".repeat(h) + `<i>${"♥".repeat(3 - h)}</i>`;
 const starsHTML = (n) => "★".repeat(n) + `<i>${"★".repeat(3 - n)}</i>`;
 
+
+/* ---------- In the Bible / Live It ---------- */
+function notesHTML(id, open = false) {
+  const n = NOTES[id]; if (!n) return "";
+  return `<div class="notes">
+    <details ${open ? "open" : ""}><summary>In the Bible</summary>
+      <dl><dt>Who said it</dt><dd>${esc(n.who)}</dd><dt>To whom</dt><dd>${esc(n.to)}</dd>
+      <dt>When</dt><dd>${esc(n.when)}</dd><dt>Why</dt><dd>${esc(n.why)}</dd></dl></details>
+    <details ${open ? "open" : ""}><summary>Live It</summary><p>${esc(n.live)}</p></details></div>`;
+}
+
 /* ---------- home ---------- */
 function home() {
   const done = learned().length, ni = nextIndex(), d = due().length;
@@ -145,6 +157,7 @@ function read(G) {
   frame(G, `<div class="task">Step 1 · Read it</div><div class="ref">${esc(G.s.ref)} <span class="esv">ESV</span></div>
     <div class="card"><div class="verse big">${esc(TEXT[G.s.id])}</div></div>
     <p class="hint">Read it out loud twice. Notice the first few words: they unlock the rest.</p>
+    ${notesHTML(G.s.id)}
     <div class="row">${"speechSynthesis" in window ? `<button class="btn ghost" id="listen">🔊 Listen</button>` : ""}<button class="btn" id="go">I’ve read it</button></div>`);
   $("#go").onclick = () => next(G);
   const l = $("#listen");
@@ -252,6 +265,7 @@ function finish(G) {
     <h2>${justFinishedLine ? `${esc(LINES[li].name)} line complete!` : praise}</h2>
     <p class="small">${stars === 3 ? "Perfect run, no hearts lost." : stars === 2 ? "Just one slip. Try again for three stars?" : "You made it! Replay any time for more stars."}</p>
     <div class="card"><div class="ref">${esc(G.s.ref)} <span class="esv">ESV</span></div><div class="verse">${esc(TEXT[G.s.id])}</div></div>
+    <div style="text-align:left">${notesHTML(G.s.id)}</div>
     <div class="row">${stars < 3 ? `<button class="btn ghost" data-play="${i}">Replay</button>` : `<button class="btn ghost" data-go="home">Map</button>`}
     ${more ? `<button class="btn" data-play="${i + 1}">Next station →</button>` : `<button class="btn" data-go="home">Finish</button>`}</div></div>`;
   if (justFinishedLine) setTimeout(confetti, 700);

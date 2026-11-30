@@ -74,6 +74,16 @@ function cleanTokens(text) {
   return { text: toks.join(" "), flags };
 }
 
+// esv.org pages print the verse number plainly ("16 For God…"), or the chapter number for a
+// chapter's first verse. Anything in front of that number is a heading, so drop it.
+function dropBeforeVerseNumber(text, ref) {
+  const m = ref.match(/(\d+):(\d+)/); if (!m) return text;
+  const want = m[2] === "1" ? [m[1], "1"] : [m[2]];
+  const toks = text.split(/\s+/).filter(Boolean);
+  const i = toks.findIndex((t, k) => k < 30 && want.includes(t));
+  return i > 0 ? toks.slice(i).join(" ") : text;
+}
+
 function parse(raw) {
   const out = {}, lines = raw.replace(/\r/g, "").split("\n");
   let cur = null, buf = [];
@@ -84,7 +94,7 @@ function parse(raw) {
     if (firstNum > 0) body = body.slice(firstNum);                   // anything before the first [n] is a heading or title
     body = body.filter((l) => !isHeading(l));
     const joined = body.join(" ").replace(/read full chapter/gi, " ").replace(/\[\d+\]/g, " ").replace(/\(ESV\)/g, " ");
-    const r = cleanTokens(joined);
+    const r = cleanTokens(dropBeforeVerseNumber(joined, cur.ref));
     if (r.text) out[cur.id] = r;
   };
   for (const line of lines) {

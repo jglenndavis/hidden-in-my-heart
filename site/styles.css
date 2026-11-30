@@ -52,7 +52,7 @@ main { max-width: 640px; margin: 0 auto; padding: 18px 16px 60px; }
 .badge { display: inline-block; background: var(--rust); color: #fff; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 7px; margin-left: 4px; }
 
 /* the track */
-.track { position: relative; padding: 4px 0 30px; }
+.track { position: relative; padding: 4px 0 0; }
 .track::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 64px; transform: translateX(-50%);
   background:
     linear-gradient(90deg, transparent 13px, #A88B62 13px, #A88B62 17px, transparent 17px, transparent 47px, #A88B62 47px, #A88B62 51px, transparent 51px),
@@ -78,7 +78,7 @@ main { max-width: 640px; margin: 0 auto; padding: 18px 16px 60px; }
 .stop:nth-child(even) .lbl { left: 0; text-align: right; }
 .stop.locked .lbl b { color: var(--muted); }
 .train { position: absolute; left: 50%; transform: translate(-50%, -36px); font-size: 26px; z-index: 2; pointer-events: none; }
-.end { position: relative; z-index: 1; text-align: center; margin-top: 10px; }
+.end { position: relative; z-index: 1; text-align: center; margin-top: 10px; background: var(--cream); padding: 6px 12px 10px; }
 .end .sunrise { width: 92px; height: 92px; margin: 0 auto 8px; border-radius: 50%; background: radial-gradient(circle at 50% 60%, #FFE6A8, var(--gold-light) 50%, var(--gold) 100%);
   box-shadow: 0 0 40px var(--gold-light); }
 
@@ -149,3 +149,13 @@ footer.foot a { color: var(--gold-deep); }
 .esv { font-family: var(--sans); font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--muted);
   border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; vertical-align: middle; }
 .esvline { font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--muted); text-align: right; margin-top: 8px; }
+.notes { margin: 0 0 18px; display: grid; gap: 10px; }
+.notes details { background: #fff; border: 1.5px solid var(--line); border-radius: 14px; padding: 0 16px; }
+.notes summary { cursor: pointer; list-style: none; padding: 14px 0; font-family: var(--serif); font-size: 18px; font-weight: 600; color: var(--gold-deep); display: flex; justify-content: space-between; }
+.notes summary::-webkit-details-marker { display: none; }
+.notes summary::after { content: "+"; font-family: var(--sans); color: var(--gold); font-size: 22px; line-height: 1; }
+.notes details[open] summary::after { content: "–"; }
+.notes dl { margin: 0 0 14px; }
+.notes dt { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-top: 10px; }
+.notes dd { margin: 2px 0 0; color: var(--soft); font-size: 15.5px; line-height: 1.55; }
+.notes p { margin: 0 0 14px; color: var(--soft); font-size: 15.5px; line-height: 1.6; }
