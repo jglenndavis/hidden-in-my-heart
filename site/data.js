@@ -3,13 +3,13 @@
 // (see netlify/functions/esv.mjs) and cached on the device.
 export const LINES = [
   { id: "gospel", name: "The Good News", blurb: "What God has done for us in Christ.", refs: [
-    ["jn3-16", "John 3:16"], ["rom3-23", "Romans 3:23"], ["rom6-23", "Romans 6:23"], ["rom5-8", "Romans 5:8"],
-    ["eph2-8", "Ephesians 2:8–9"], ["rom10-9", "Romans 10:9"], ["jn14-6", "John 14:6"] ] },
+    ["prov3-5", "Proverbs 3:5–6"], ["jn3-16", "John 3:16"], ["rom3-23", "Romans 3:23"], ["rom6-23", "Romans 6:23"],
+    ["rom5-8", "Romans 5:8"], ["eph2-8", "Ephesians 2:8–9"], ["rom10-9", "Romans 10:9"] ] },
   { id: "newlife", name: "New Life", blurb: "Who you are now that you belong to Him.", refs: [
     ["2cor5-17", "2 Corinthians 5:17"], ["gal2-20", "Galatians 2:20"], ["1jn1-9", "1 John 1:9"], ["jn1-12", "John 1:12"],
     ["jn10-10", "John 10:10"], ["rom8-1", "Romans 8:1"], ["jn11-25", "John 11:25"] ] },
   { id: "trust", name: "Trust", blurb: "Leaning on God when you can't see ahead.", refs: [
-    ["prov3-5", "Proverbs 3:5–6"], ["jer29-11", "Jeremiah 29:11"], ["rom8-28", "Romans 8:28"], ["ps46-10", "Psalm 46:10"],
+    ["jn14-6", "John 14:6"], ["jer29-11", "Jeremiah 29:11"], ["rom8-28", "Romans 8:28"], ["ps46-10", "Psalm 46:10"],
     ["isa26-3", "Isaiah 26:3"], ["ps37-4", "Psalm 37:4"], ["ps56-3", "Psalm 56:3"] ] },
   { id: "peace", name: "Peace", blurb: "For anxious days and restless nights.", refs: [
     ["phil4-6", "Philippians 4:6–7"], ["mt11-28", "Matthew 11:28"], ["1pet5-7", "1 Peter 5:7"], ["mt6-33", "Matthew 6:33"],
