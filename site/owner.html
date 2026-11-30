@@ -92,7 +92,9 @@ function parse(raw) {
     let body = buf.map((l) => l.trim()).filter((l) => l && !/^read full chapter$/i.test(l));
     const firstNum = body.findIndex((l) => /\[\d+\]/.test(l));
     if (firstNum > 0) body = body.slice(firstNum);                   // anything before the first [n] is a heading or title
-    body = body.filter((l) => !isHeading(l));
+    // Only headings at the top are dropped; a capitalized line inside the verse
+    // (e.g. "Wonderful Counselor, Mighty God…") is kept.
+    while (body.length > 1 && isHeading(body[0])) body.shift();
     const joined = body.join(" ").replace(/read full chapter/gi, " ").replace(/\[\d+\]/g, " ").replace(/\(ESV\)/g, " ");
     const r = cleanTokens(dropBeforeVerseNumber(joined, cur.ref));
     if (r.text) out[cur.id] = r;
