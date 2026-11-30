@@ -1,4 +1,4 @@
-# Hidden in My Heart
+# Straight Path Memory
 
 A free Bible memory game from Straight Path Devotionals: 77 best-loved verses (ESV), 11 lines of 7 stations.
 

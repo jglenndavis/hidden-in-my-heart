@@ -1,4 +1,4 @@
-// Hidden in My Heart — the 77 stations.
+// Straight Path Memory — the 77 verses.
 // Only references live here. The ESV text is loaded from Crossway's ESV API
 // (see netlify/functions/esv.mjs) and cached on the device.
 export const LINES = [

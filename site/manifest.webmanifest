@@ -1,7 +1,7 @@
 {
-  "name": "Hidden in My Heart",
-  "short_name": "Hidden in Heart",
-  "description": "A free Bible memory game: 77 best-loved verses (ESV).",
+  "name": "Straight Path Memory",
+  "short_name": "SP Memory",
+  "description": "Memorize 77 of the Bible’s best-loved verses (ESV).",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#FBF6EC",

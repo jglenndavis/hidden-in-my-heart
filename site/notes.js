@@ -355,7 +355,7 @@ export const NOTES = {
   to: "God, in prayer.",
   when: "Unknown.",
   why: "This verse comes from the stanza for the Hebrew letter Beth (Psalm 119:9–16), which begins with a question: How can a young man keep his way pure? The answer: by guarding it according to God’s word, and storing that word up in the heart.",
-  live: "This is the verse this app is named for. To “store up” is to treasure something, like hiding valuables where no one can steal them. When God’s word is hidden in your heart, it is there when you need it most: in temptation, in grief, in a sleepless night, when you have no Bible in hand. Memorizing Scripture isn’t a school exercise; it is preparing your heart for real life. Today, recite one verse you’ve learned without looking."
+  live: "This verse is the heart of this app. To “store up” is to treasure something, like hiding valuables where no one can steal them. When God’s word is hidden in your heart, it is there when you need it most: in temptation, in grief, in a sleepless night, when you have no Bible in hand. Memorizing Scripture isn’t a school exercise; it is preparing your heart for real life. Today, recite one verse you’ve learned without looking."
 },
 
 /* ---------- Line 8 · Strength & Hope ---------- */

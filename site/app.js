@@ -1,4 +1,4 @@
-// Hidden in My Heart — built on the Scripture Memory engine (Paths Made Straight).
+// Straight Path Memory — built on the Scripture Memory engine (Paths Made Straight).
 import { LINES, STATIONS } from "./data.js";
 import { NOTES } from "./notes.js";
 
@@ -122,25 +122,26 @@ function notesHTML(id) {
 }
 function lightCard() {
   const done = ITEMS.filter((i) => status(i.id).k === "done").length;
-  return '<div class="light"><div class="sun"></div><h2>' + (done === ITEMS.length ? "All 77 hidden in your heart" : "Into His Light") + '</h2><p>“Your word is a lamp to my feet and a light to my path.”</p><p class="small" style="margin-top:.3rem">Psalm 119:105 ' + ESV + "</p><p>The path doesn’t end with the last verse. Every word you hide in your heart is light for the road ahead, leading you toward the One who is the Light of the world.</p></div>";
+  return '<div class="light"><div class="sun"></div><h2>' + (done === ITEMS.length ? "All 77 memorized" : "Into His Light") + '</h2><p>“Your word is a lamp to my feet and a light to my path.”</p><p class="small" style="margin-top:.3rem">Psalm 119:105 ' + ESV + "</p><p>The path doesn’t end with the last verse. Every word you hide in your heart is light for the road ahead, leading you toward the One who is the Light of the world.</p></div>";
 }
 
 /* ---------- views ---------- */
 VIEWS.home = function () {
   const due = dueItems(), learning = Object.keys(ST).filter((id) => BY[id]);
-  let h = '<section class="hero"><div class="hero-in"><div class="brand"><img src="icons/mark.png" alt=""><span class="eyebrow" style="color:#fff">Straight Path Devotionals</span></div><h1>Hidden in My Heart</h1><div class="rule"></div><p class="sub">77 of Scripture’s best-loved verses, one at a time.</p><p class="v">“I have stored up your word in my heart, that I might not sin against you.”<b>Psalm 119:11 · ESV</b></p></div></section>';
+  let h = '<section class="hero"><div class="hero-in"><div class="brand"><img src="icons/mark.png" alt=""><span class="eyebrow" style="color:#fff">Straight Path Devotionals</span></div><h1>Straight Path Memory</h1><div class="rule"></div><p class="sub">Memorize 77 of the Bible’s best-loved verses, one at a time.</p><p class="v">“I have stored up your word in my heart, that I might not sin against you.”<b>Psalm 119:11 · ESV</b></p></div></section>';
+  h += '<div class="how3"><div><b>1</b><span>Learn it</span><small>5 short steps</small></div><div><b>2</b><span>Practice it</span><small>4 memory games</small></div><div><b>3</b><span>Keep it</span><small>Quick daily review</small></div></div>';
   if (due.length) h += '<div class="card" style="margin-top:1rem"><h2>' + due.length + (due.length === 1 ? " verse is" : " verses are") + ' ready to review</h2><p class="small">A few minutes is plenty. Go at your own pace.</p><div class="cta" style="margin:.3rem 0 0"><button class="btn" data-act="session">Start today’s practice</button></div></div>';
-  else if (!learning.length) h += '<div class="card" style="margin-top:1rem"><h2>Choose your first verse</h2><p class="small">Start at Station 1, or jump to any verse in the Verses tab. Tap one to learn it step by step.</p></div>';
-  else h += '<div class="card" style="margin-top:1rem"><h2>You’re all caught up</h2><p class="small">Rest is part of learning. Come back tomorrow, or learn something new.</p></div>';
+  else if (!learning.length) { const f = nextUp(1)[0]; h += '<div class="card start" style="margin-top:1rem"><h2>Memorize your first verse</h2><p class="small">It takes about five minutes. Start with ' + esc(f.ref) + ', or pick any verse in the Verses tab.</p><div class="cta" style="margin:.3rem 0 0"><button class="btn" data-act="learn" data-id="' + f.id + '">Start memorizing ' + esc(f.ref) + '</button></div></div>'; }
+  else { const f = nextUp(1)[0]; h += '<div class="card" style="margin-top:1rem"><h2>You’re all caught up</h2><p class="small">Rest is part of learning. Come back tomorrow, or memorize something new.</p>' + (f ? '<div class="cta" style="margin:.3rem 0 0"><button class="btn" data-act="learn" data-id="' + f.id + '">Memorize ' + esc(f.ref) + ' next</button></div>' : '') + '</div>'; }
   const st = nextUp(3);
-  if (st.length) h += '<h2 class="h2">' + (learning.length ? "Next on the path" : "Good verses to begin with") + '</h2><ul class="rows">' + st.map((i) => itemRow(i)).join("") + "</ul>";
+  if (st.length) h += '<h2 class="h2">' + (learning.length ? "Next verses to memorize" : "Good verses to begin with") + '</h2><ul class="rows">' + st.map((i) => itemRow(i)).join("") + "</ul>";
   if (learning.length) h += '<h2 class="h2">Your verses</h2><ul class="rows">' + learning.map((id) => BY[id]).sort((a, b) => a.n - b.n).map((it) => itemRow(it, dueText(it.id))).join("") + "</ul>";
   h += '<h2 class="h2">This week</h2><div class="card">' + weekDots() + '<p class="small">No streaks to protect. Any practice on any day counts.</p></div>';
   return h;
 };
 let FILTER = "all", QUERY = "";
 VIEWS.library = function () {
-  let h = pageHead("All 77 verses", "Verses", "Eleven lines of seven stations. Jump to any verse, any time.");
+  let h = pageHead("77 verses to memorize", "Verses", "Eleven themes, seven verses each. Pick any verse to start memorizing it.");
   h += '<input class="search" id="q" type="search" placeholder="Search by word or reference" value="' + esc(QUERY) + '" aria-label="Search verses">';
   h += '<div class="chips">' + [["all", "All"], ["mine", "My verses"], ["short", "Short"], ["done", "Memorized"]].map((f) => '<button class="chip" data-act="filter" data-f="' + f[0] + '" aria-pressed="' + (FILTER === f[0]) + '">' + f[1] + "</button>").join("") + "</div>";
   return h + '<div id="lib">' + libList() + "</div>";
@@ -163,13 +164,13 @@ function libList() {
 }
 VIEWS.verse = function (c) {
   const it = BY[c.id], s = status(c.id), mine = !!ST[c.id], i = ITEMS.indexOf(it);
-  let h = topbar(it.ref) + '<header class="page-head"><p class="eyebrow">Station ' + it.n + " · " + esc(SECN[it.sec]) + "</p><h1>" + esc(it.ref) + '</h1><p><span class="pill ' + s.k + '">' + s.t + '</span> <span class="small">' + wordCount(it.text) + " words" + (mine && dueText(c.id) ? " · " + dueText(c.id) : "") + "</span></p></header>";
+  let h = topbar(it.ref) + '<header class="page-head"><p class="eyebrow">Verse ' + it.n + " of 77 · " + esc(SECN[it.sec]) + "</p><h1>" + esc(it.ref) + '</h1><p><span class="pill ' + s.k + '">' + s.t + '</span> <span class="small">' + wordCount(it.text) + " words" + (mine && dueText(c.id) ? " · " + dueText(c.id) : "") + "</span></p></header>";
   h += '<blockquote class="scripture">' + esc(it.text) + ESV + "</blockquote>";
   h += '<div class="tools">' + (canSpeak ? '<button class="tool" data-act="hear" data-id="' + c.id + '">' + ICON.phones + "Hear it</button>" : "") + '<button class="tool" data-act="copy" data-id="' + c.id + '">' + ICON.copy + "Copy</button>" + (mine ? '<button class="tool" data-act="remove" data-id="' + c.id + '">Remove from my verses</button>' : '<button class="tool" data-act="add" data-id="' + c.id + '">Add to my verses</button>') + "</div>";
   h += notesHTML(c.id);
   const learned = mine && ST[c.id].learned;
-  h += '<div class="cta"><button class="btn" data-act="learn" data-id="' + c.id + '">' + (learned ? "Learn it again, step by step" : "Learn this verse, step by step") + "</button></div>";
-  h += '<h2 class="h2">Practice it</h2><div class="modes">' +
+  h += '<div class="cta"><button class="btn" data-act="learn" data-id="' + c.id + '">' + (learned ? "Memorize it again, step by step" : "Memorize this verse") + "</button></div>";
+  h += '<h2 class="h2">Memory games</h2><div class="modes">' +
     '<button class="mode" data-act="drill" data-mode="fill" data-id="' + c.id + '"><b>Fill the blanks</b><span>Tap the missing words.</span></button>' +
     '<button class="mode" data-act="drill" data-mode="order" data-id="' + c.id + '"><b>Put it in order</b><span>Tap the pieces in the right order.</span></button>' +
     '<button class="mode" data-act="drill" data-mode="letters" data-id="' + c.id + '"><b>First letters</b><span>Say it aloud with hints.</span></button>' +
@@ -292,7 +293,7 @@ VIEWS.sessionEnd = function () {
 const LSTEPS = ["Read and listen", "Say it in pieces", "Fill some blanks", "Fill more blanks", "Type it"];
 VIEWS.learn = function () {
   const it = BY[L.id];
-  let h = topbar("Learn") + '<header class="page-head"><p class="eyebrow">Step ' + (L.step + 1) + " of 5 · " + LSTEPS[L.step] + "</p><h1>" + esc(it.ref) + "</h1></header>";
+  let h = topbar("Memorize") + '<header class="page-head"><p class="eyebrow">Step ' + (L.step + 1) + " of 5 · " + LSTEPS[L.step] + "</p><h1>" + esc(it.ref) + "</h1></header>";
   h += '<div class="steps">' + LSTEPS.map((_, i) => '<i class="' + (i <= L.step ? "on" : "") + '"></i>').join("") + "</div>";
   if (L.step === 0) {
     h += '<blockquote class="scripture">' + esc(it.text) + ESV + '</blockquote><p class="prose sm">Read it slowly. Then say it out loud once. Hearing yourself say it helps it stay.</p><div class="tools">' + (canSpeak ? '<button class="tool" data-act="hear" data-id="' + L.id + '">' + ICON.phones + "Hear it</button>" : "") + '</div><div class="cta"><button class="btn" data-act="lnext">I’ve read it aloud</button></div>';
@@ -334,9 +335,9 @@ VIEWS.progress = function () {
 };
 VIEWS.about = function () {
   function seg(name, opts, val) { return '<div class="seg" role="group" aria-label="' + name + '">' + opts.map((o) => '<button data-act="' + name + '" data-val="' + o[0] + '" aria-pressed="' + (String(val) === String(o[0])) + '">' + o[1] + "</button>").join("") + "</div>"; }
-  let h = pageHead("Hidden in My Heart", "About", "A free Bible memory app from Straight Path Devotionals.");
+  let h = pageHead("Straight Path Memory", "About", "A free Bible memory app from Straight Path Devotionals.");
   h += '<div class="card"><h2>Settings</h2><div class="setting"><span class="eyebrow">Text size</span>' + seg("size", [["s", "Smaller"], ["m", "Standard"], ["l", "Larger"]], PREFS.size) + "</div>" + (canSpeak ? '<div class="setting"><span class="eyebrow">Reading speed for “Hear it”</span>' + seg("speed", [[0.75, "Slower"], [0.9, "Normal"], [1.05, "Faster"]], PREFS.rate) + "</div>" : "") + "</div>";
-  h += '<h2 class="h2">How it works</h2><ol class="how-list"><li><b>Learn.</b> Pick any verse and follow five short steps: read it, say it in pieces, fill in blanks, then type it.</li><li><b>Understand.</b> Open “In the Bible” to see who said it, to whom, when and why. Open “Live It” for one way to put it into practice today.</li><li><b>Practice.</b> Four ways keep it fresh: fill the blanks, put it in order, first letters, and typing it from memory.</li><li><b>Review.</b> Verses come back at growing gaps: tomorrow, then in a few days, then weeks. You only review what’s due.</li></ol>';
+  h += '<h2 class="h2">How it works</h2><ol class="how-list"><li><b>Memorize.</b> Pick any verse and follow five short steps: read it, say it in pieces, fill in blanks, then type it.</li><li><b>Understand.</b> Open “In the Bible” to see who said it, to whom, when and why. Open “Live It” for one way to put it into practice today.</li><li><b>Practice.</b> Four ways keep it fresh: fill the blanks, put it in order, first letters, and typing it from memory.</li><li><b>Review.</b> Verses come back at growing gaps: tomorrow, then in a few days, then weeks. You only review what’s due.</li></ol>';
   h += '<p class="prose sm" style="margin-top:.8rem">There is no pressure here. Some days you will have energy for a verse; other days a few minutes of reading is enough. Both are good.</p>';
   h += '<h2 class="h2">Share</h2><div class="cta" style="margin-top:0"><button class="btn" data-act="share">' + ICON.share + 'Share this app</button><a class="btn ghost" href="' + LINK + '" target="_blank" rel="noopener">More free devotionals</a></div>';
   h += '<h2 class="h2">Your progress</h2><p class="small">Saved only on this device, in this browser. Nothing is sent anywhere.</p><div class="cta"><button class="btn ghost small" data-act="reset">Reset my progress</button></div>';
@@ -401,7 +402,7 @@ document.addEventListener("click", (e) => {
     case "size": PREFS.size = d.val; save(); applyPrefs(); return render();
     case "speed": PREFS.rate = +d.val; save(); return render();
     case "share":
-      if (navigator.share) { try { navigator.share({ title: "Hidden in My Heart", text: "A free app to help you hide God’s word in your heart, from Straight Path Devotionals.", url: location.origin + "/" }).catch(() => {}); } catch (x) {} } else { try { navigator.clipboard.writeText(location.origin + "/").then(() => toast("Link copied")); } catch (x) {} } return;
+      if (navigator.share) { try { navigator.share({ title: "Straight Path Memory", text: "A free app to help you memorize 77 of the Bible’s best-loved verses, from Straight Path Devotionals.", url: location.origin + "/" }).catch(() => {}); } catch (x) {} } else { try { navigator.clipboard.writeText(location.origin + "/").then(() => toast("Link copied")); } catch (x) {} } return;
     case "reset":
       if (!resetArmed) { resetArmed = true; b.textContent = "Tap again to erase everything"; setTimeout(() => { resetArmed = false; }, 4000); return; }
       resetArmed = false; ST = {}; DAYS = {}; save(); toast("Progress reset"); return render();
