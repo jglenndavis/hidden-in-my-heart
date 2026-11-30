@@ -22,7 +22,7 @@ const starsOf = (id) => S.stars[id] || 0;
 const totalStars = () => Object.values(S.stars).reduce((a, b) => a + b, 0);
 const has = (s) => !!TEXT[s.id];
 const learned = () => STATIONS.filter((s) => starsOf(s.id) > 0 && has(s));
-const isOpen = (i) => has(STATIONS[i]) && (S.unlockAll || i === 0 || starsOf(STATIONS[i - 1].id) > 0);
+const isOpen = (i) => has(STATIONS[i]);   // every station is open: jump to any verse
 const nextIndex = () => { const i = STATIONS.findIndex((s) => !starsOf(s.id)); return i < 0 || !has(STATIONS[i]) ? null : i; };
 const INTERVALS = [1, 2, 4, 7, 14, 30, 60];
 const due = () => learned().filter((s) => { const b = S.box[s.id]; return !b || dayNum(b.due) <= dayNum(today()); });
@@ -340,10 +340,8 @@ function about() {
     <h2>Scripture</h2>
     <p class="small">Scripture quotations are from the ESV® Bible (The Holy Bible, English Standard Version®), © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved. Text provided by the <a href="https://api.esv.org/">ESV API</a>. Read more at <a href="https://www.esv.org/">ESV.org</a>.</p>
     <h2>Settings</h2>
-    <p><label><input type="checkbox" id="ua" ${S.unlockAll ? "checked" : ""}> Unlock every station (skip ahead)</label></p>
     <p><button class="btn ghost" id="reset">Reset all progress</button></p>
   </div>`;
-  $("#ua").onchange = (e) => { S.unlockAll = e.target.checked; save(); };
   $("#reset").onclick = () => { if (confirmReset()) { S = { stars: {}, box: {}, streak: { n: 0, last: null }, best: 0, unlockAll: false }; save(); home(); toast("Progress reset"); } };
 }
 let resetArmed = false;
