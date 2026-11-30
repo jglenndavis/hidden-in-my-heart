@@ -110,7 +110,7 @@ function home() {
         <div class="lbl"><b>${esc(s.ref)}</b><span class="st">${has(s) ? starsHTML(st) : "Coming soon"}</span></div></div>`;
     }).join("") + `</div>`;
   });
-  html += `<div class="end"><div class="sunrise"></div><h2>The end of the line</h2><p class="small">…and the start of a life with His Word in your heart.</p></div></div>
+  html += `<div class="end"><div class="sunrise"></div><h2>Into His Light</h2><p class="verse" style="font-size:18px;margin:8px auto;max-width:420px">“Your word is a lamp to my feet and a light to my path.”</p><p class="small">Psalm 119:105 <span class="esv">ESV</span></p><p class="small" style="max-width:420px;margin:10px auto 0">The track doesn’t stop here. Every verse you hide in your heart is light for the road ahead, leading you toward the One who is the Light of the world.</p></div></div>
   <footer class="foot"><button class="linkbtn" data-go="about">About, ESV notice &amp; settings</button><br>A free app from <a href="https://straightpathdevotionals.org">Straight Path Devotionals</a></footer>`;
   app.innerHTML = html;
   scrollTo(0, 0);

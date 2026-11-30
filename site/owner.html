@@ -8,8 +8,14 @@
 <link rel="stylesheet" href="styles.css">
 <style>
   textarea, input[type=password] { width: 100%; font: 15px/1.45 var(--sans); padding: 12px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; color: var(--text); }
-  textarea { min-height: 220px; }
-  .found { font-size: 14px; } .found li { margin-bottom: 8px; } .found b { font-family: var(--serif); }
+  #t { min-height: 180px; }
+  .found { list-style: none; padding: 0; margin: 0; }
+  .found li { background: #fff; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+  .found li.warn { border-color: var(--rust); }
+  .found b { font-family: var(--serif); font-size: 16px; }
+  .found textarea { margin-top: 6px; font-family: var(--serif); font-size: 16px; padding: 8px; min-height: 0; }
+  .flag { font-size: 13px; color: var(--rust); margin-top: 4px; }
+  .flag code { background: #FBEDE4; padding: 1px 5px; border-radius: 4px; }
   .miss { color: var(--rust); font-size: 14px; }
   .ok { color: var(--sage); font-weight: 700; }
   label { font-weight: 600; font-size: 14px; display: block; margin: 14px 0 6px; }
@@ -18,7 +24,7 @@
 <body>
 <main>
   <h1 style="font-size:24px">Verse text (owner only)</h1>
-  <p class="small">Paste verses copied from esv.org. Each needs its reference on its own line, then the verse, like:<br><i>John 3:16</i> / <i>[16] For God so loved…</i> You can paste them all at once or a few at a time. Saved verses go live for everyone.</p>
+  <p class="small">Paste verses copied from esv.org. Cross-reference letters, footnote numbers, headings, Psalm titles and “Read Full Chapter” are removed automatically. Anything that still looks odd is outlined in red: fix it right in the box before saving.</p>
   <label for="t">Paste here</label>
   <textarea id="t" placeholder="Paste from esv.org…"></textarea>
   <div id="out" style="margin:14px 0"></div>
@@ -30,49 +36,90 @@
 </main>
 <script type="module">
 import { STATIONS } from "./data.js";
-const norm = (r) => r.toLowerCase().replace(/[–—]/g, "-").replace(/^psalms /, "psalm ").replace(/\s+/g, " ").trim();
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const norm = (r) => r.toLowerCase().replace(/[–—]/g, "-").replace(/\s?-\s?/, "-").replace(/^psalms /, "psalm ").replace(/\s+/g, " ").trim();
 const BY = new Map(STATIONS.map((s) => [norm(s.ref), s]));
 const HEAD = /^\s*((?:[1-3]\s)?[A-Za-z]+(?:\s(?:of\s)?[A-Za-z]+)?\s\d+:\d+(?:\s?[-–—]\s?\d+)?)\s*$/;
-let parsed = {};
+let WORDS = new Set();
+const wordsReady = fetch("owner-words.txt").then((r) => r.text()).then((t) => { WORDS = new Set(t.split("\n")); });
+
+const core = (tok) => tok.split(/[-—]/)[0].replace(/[^A-Za-z’']/g, "").replace(/[’'].*$/, "").toLowerCase();
+const isWord = (w) => !w || WORDS.has(w);
+
+// A heading line: Title Case with no ordinary lowercase words ("Life in the Spirit", Psalm titles, "NUN").
+const SMALL = new Set(["a", "an", "and", "as", "at", "by", "for", "from", "in", "is", "of", "on", "or", "the", "to", "with"]);
+function isHeading(line) {
+  if (/\[\d+\]/.test(line)) return false;
+  const ws = line.replace(/[^A-Za-z\s]/g, " ").split(/\s+/).filter(Boolean).map((w) => w.replace(/^[a-z](?=[A-Z])/, ""));
+  if (!ws.length) return true;
+  const big = ws.filter((w) => !SMALL.has(w.toLowerCase()));
+  return big.length > 0 && big.every((w) => /^[A-Z]/.test(w));
+}
+
+function cleanTokens(text) {
+  const flags = [];
+  const toks = text.split(/\s+/).filter(Boolean).map((t) => {
+    t = t.replace(/([\p{L},.;:!?’”'")\]])\d+/gu, "$1");          // footnote numbers: "world,1" "God1"
+    if (/^\d+$/.test(t)) return "";                                  // stray verse / chapter numbers
+    if (/^[a-z][A-Z“‘"'(]/.test(t)) t = t.slice(1);                  // cross-ref letter before a capital or quote: "xSon"
+    else if (/^[a-z]{2}/.test(t)) {                                  // cross-ref letter before a lowercase word: "uall"
+      const c = core(t);
+      if (!isWord(c) && isWord(c.slice(1))) t = t.slice(1);
+    }
+    const c = core(t);
+    if (c && /^[a-z]/.test(t.replace(/^[^A-Za-z]+/, "")) && !isWord(c)) flags.push(t);
+    return t;
+  }).filter(Boolean);
+  return { text: toks.join(" "), flags };
+}
 
 function parse(raw) {
   const out = {}, lines = raw.replace(/\r/g, "").split("\n");
   let cur = null, buf = [];
   const flush = () => {
     if (!cur) return;
-    const text = buf.join(" ")
-      .replace(/\[\d+\]/g, " ").replace(/\(ESV\)/g, " ").replace(/\[[a-z]\]/g, " ")
-      .replace(/\s+/g, " ").trim();
-    if (text) out[cur.id] = text;
+    let body = buf.map((l) => l.trim()).filter((l) => l && !/^read full chapter$/i.test(l));
+    const firstNum = body.findIndex((l) => /\[\d+\]/.test(l));
+    if (firstNum > 0) body = body.slice(firstNum);                   // anything before the first [n] is a heading or title
+    body = body.filter((l) => !isHeading(l));
+    const joined = body.join(" ").replace(/read full chapter/gi, " ").replace(/\[\d+\]/g, " ").replace(/\(ESV\)/g, " ");
+    const r = cleanTokens(joined);
+    if (r.text) out[cur.id] = r;
   };
   for (const line of lines) {
     const m = line.match(HEAD);
-    const st = m && BY.get(norm(m[1].replace(/\s?([-–—])\s?/, "$1")));
-    if (m) { flush(); cur = st || null; buf = []; }
-    else if (cur && line.includes("(ESV)")) { buf.push(line.split("(ESV)")[0]); flush(); cur = null; buf = []; }
-    else if (cur) buf.push(line);
+    if (m) { flush(); cur = BY.get(norm(m[1])) || null; buf = []; continue; }
+    if (!cur) continue;
+    if (/^\s*(footnotes|cross references)\s*$/i.test(line)) { flush(); cur = null; buf = []; continue; }
+    if (line.includes("(ESV)")) { buf.push(line.split("(ESV)")[0]); flush(); cur = null; buf = []; continue; }
+    buf.push(line);
   }
   flush();
   return out;
 }
-const esc = (s) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
-function show() {
-  parsed = parse(document.getElementById("t").value);
-  const ids = Object.keys(parsed), n = ids.length;
-  const missing = STATIONS.filter((s) => !parsed[s.id]).map((s) => s.ref);
-  document.getElementById("out").innerHTML = !document.getElementById("t").value.trim() ? "" :
-    `<p class="${n ? "ok" : "miss"}">${n} of 77 verses recognized</p>
-     <ol class="found">${STATIONS.filter((s) => parsed[s.id]).map((s) => `<li><b>${esc(s.ref)}</b> ${esc(parsed[s.id])}</li>`).join("")}</ol>
+
+async function show() {
+  await wordsReady;
+  const raw = $("t").value, P = parse(raw), n = Object.keys(P).length;
+  const missing = STATIONS.filter((s) => !P[s.id]).map((s) => s.ref);
+  const warn = STATIONS.filter((s) => P[s.id] && P[s.id].flags.length).length;
+  $("out").innerHTML = !raw.trim() ? "" :
+    `<p class="${n ? "ok" : "miss"}">${n} of 77 verses recognized${warn ? ` · <span class="miss">${warn} to check</span>` : ""}</p>
+     <ol class="found">${STATIONS.filter((s) => P[s.id]).map((s) => `<li class="${P[s.id].flags.length ? "warn" : ""}"><b>${esc(s.ref)}</b>
+       ${P[s.id].flags.length ? `<div class="flag">Check: ${P[s.id].flags.map((f) => `<code>${esc(f)}</code>`).join(" ")}</div>` : ""}
+       <textarea data-id="${s.id}" rows="${Math.ceil(P[s.id].text.length / 38) + 1}">${esc(P[s.id].text)}</textarea></li>`).join("")}</ol>
      ${missing.length && n ? `<p class="miss">Not in this paste (fine if you're doing it in batches): ${missing.join(", ")}</p>` : ""}`;
-  document.getElementById("save").disabled = !n;
+  $("save").disabled = !n;
 }
-document.getElementById("t").addEventListener("input", show);
-document.getElementById("save").onclick = async () => {
-  const msg = document.getElementById("msg"), btn = document.getElementById("save");
+$("t").addEventListener("input", show);
+$("save").onclick = async () => {
+  const msg = $("msg"), btn = $("save"), texts = {};
+  document.querySelectorAll("textarea[data-id]").forEach((t) => { const v = t.value.replace(/\s+/g, " ").trim(); if (v) texts[t.dataset.id] = v; });
   btn.disabled = true; msg.textContent = "Saving…";
   try {
     const r = await fetch("/api/owner", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key: document.getElementById("k").value, texts: parsed }) });
+      body: JSON.stringify({ key: $("k").value, texts }) });
     const j = await r.json();
     if (!r.ok) throw new Error(j.error || "Save failed");
     msg.innerHTML = `<span class="ok">Saved ${j.saved} verses. ${j.total} of 77 are now live.</span>`;
