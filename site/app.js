@@ -1,372 +1,433 @@
+// Hidden in My Heart — built on the Scripture Memory engine (Paths Made Straight).
 import { LINES, STATIONS } from "./data.js";
 import { NOTES } from "./notes.js";
 
-const P = "himh1:";                       // storage prefix for this app
-const $ = (s, el = document) => el.querySelector(s);
-const app = $("#app");
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const sample = (a, n) => shuffle(a).slice(0, n);
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
-const dayNum = (s) => { const [y, m, d] = s.split("-").map(Number); return Math.round(new Date(y, m - 1, d) / 864e5); };
-const store = {
-  get(k, d) { try { const v = localStorage.getItem(P + k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch {} },
+const P = "himh:";
+const SECN = {}; LINES.forEach((l) => (SECN[l.id] = l.name));
+let ITEMS = [], BY = {};
+const LINK = "https://straightpathdevotionals.org";
+
+/* ---------- storage ---------- */
+const mem = {};
+function lsGet(k, d) { try { const v = localStorage.getItem(P + k); return v == null ? d : JSON.parse(v); } catch (e) { return k in mem ? mem[k] : d; } }
+function lsSet(k, v) { mem[k] = v; try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) {} }
+let ST = lsGet("items", {});      // id -> {box, due, learned, seen, best, last}
+let DAYS = lsGet("days", {});     // 'YYYY-MM-DD' -> count
+let PREFS = lsGet("prefs", { size: "m", rate: 0.9 });
+function save() { lsSet("items", ST); lsSet("days", DAYS); lsSet("prefs", PREFS); }
+
+/* ---------- helpers ---------- */
+function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+function dayNum(d) { d = d || new Date(); return Math.floor((d.getTime() - d.getTimezoneOffset() * 6e4) / 864e5); }
+function dayKey(n) { return new Date(n * 864e5).toISOString().slice(0, 10); }
+const TODAY = dayNum();
+function rng(seed) { let h = 1779033703 ^ seed.length; for (let i = 0; i < seed.length; i++) { h = Math.imul(h ^ seed.charCodeAt(i), 3432918353); h = h << 13 | h >>> 19; } return function () { h = Math.imul(h ^ h >>> 16, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; }; }
+function shuffle(a, r) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function norm(w) { return String(w).toLowerCase().replace(/[’‘]/g, "'").replace(/[^a-z0-9]/g, ""); }
+function tokens(text) { return text.replace(/—/g, " — ").replace(/\s+/g, " ").trim().split(" ").map((w) => ({ t: w, n: norm(w) })); }
+function plain(t) { return t.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, ""); }
+function chunkify(text) {
+  const toks = text.replace(/—/g, "— ").split(/\s+/).filter(Boolean), out = []; let cur = [];
+  toks.forEach((w) => { cur.push(w); if (/[,;:.!?—][”’"']?$/.test(w)) { out.push(cur); cur = []; } });
+  if (cur.length) out.push(cur);
+  for (let i = 0; i < out.length; i++) if (out[i].length < 3 && out.length > 1) { if (i + 1 < out.length) { out[i + 1] = out[i].concat(out[i + 1]); out.splice(i, 1); i--; } else { out[i - 1] = out[i - 1].concat(out[i]); out.splice(i, 1); } }
+  return out.map((c) => c.join(" "));
+}
+function wordCount(t) { return tokens(t).filter((x) => x.n).length; }
+function status(id) {
+  const s = ST[id]; if (!s) return { k: "new", t: "New" };
+  if (s.box >= 6) return { k: "done", t: "Memorized" };
+  if (s.box >= 4) return { k: "strong", t: "Strong" };
+  return { k: "learning", t: "Learning" };
+}
+const INTERVAL = [0, 1, 2, 4, 7, 14, 30];
+function dueItems() { return Object.keys(ST).filter((id) => BY[id] && ST[id].learned && ST[id].due <= TODAY).sort((a, b) => ST[a].due - ST[b].due); }
+function recordResult(id, score) {
+  const s = ST[id]; if (!s) return;
+  s.seen = (s.seen || 0) + 1; s.best = Math.max(s.best || 0, score); s.last = TODAY;
+  if (score >= 0.9) s.box = Math.min(6, (s.box || 1) + 1);
+  else if (score >= 0.6) s.box = Math.max(1, s.box || 1);
+  else s.box = Math.max(1, (s.box || 1) - 1);
+  const days = score >= 0.9 ? INTERVAL[s.box] : (score >= 0.6 ? Math.min(2, INTERVAL[s.box]) : 1);
+  s.due = TODAY + Math.max(1, days);
+  DAYS[dayKey(TODAY)] = (DAYS[dayKey(TODAY)] || 0) + 1;
+  save();
+}
+function addItem(id) { if (!ST[id]) { ST[id] = { box: 0, due: TODAY, learned: false, seen: 0, best: 0, last: 0 }; save(); } }
+function dueText(id) {
+  const s = ST[id]; if (!s || !s.learned) return s ? "Not learned yet" : "";
+  const d = s.due - TODAY; return d <= 0 ? "Ready to review" : (d === 1 ? "Review tomorrow" : "Review in " + d + " days");
+}
+const ESV = '<span class="esv">ESV</span>';
+
+/* ---------- icons ---------- */
+function ic(d) { return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true">' + d + "</svg>"; }
+const ICON = {
+  left: ic('<path d="M15 5l-7 7 7 7"/>'), right: ic('<path d="M9 5l7 7-7 7"/>'),
+  phones: ic('<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3.5" y="14" width="4" height="6" rx="1.5"/><rect x="16.5" y="14" width="4" height="6" rx="1.5"/>'),
+  copy: ic('<rect x="9" y="9" width="11" height="11" rx="1.5"/><path d="M5 15V5.5A1.5 1.5 0 0 1 6.5 4H15"/>'),
+  share: ic('<path d="M12 15V4M8 8l4-4 4 4"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/>'),
 };
 
-/* ---------- state ---------- */
-let S = store.get("state", null) || { stars: {}, box: {}, streak: { n: 0, last: null }, best: 0, unlockAll: false };
-let TEXT = store.get("text", {});
-const save = () => { store.set("state", S); paintStats(); };
-const starsOf = (id) => S.stars[id] || 0;
-const totalStars = () => Object.values(S.stars).reduce((a, b) => a + b, 0);
-const has = (s) => !!TEXT[s.id];
-const learned = () => STATIONS.filter((s) => starsOf(s.id) > 0 && has(s));
-const isOpen = (i) => has(STATIONS[i]);   // every station is open: jump to any verse
-const nextIndex = () => { const i = STATIONS.findIndex((s) => !starsOf(s.id)); return i < 0 || !has(STATIONS[i]) ? null : i; };
-const INTERVALS = [1, 2, 4, 7, 14, 30, 60];
-const due = () => learned().filter((s) => { const b = S.box[s.id]; return !b || dayNum(b.due) <= dayNum(today()); });
+/* ---------- toast, prefs ---------- */
+const toastEl = document.getElementById("toast"); let toastT;
+function toast(m) { toastEl.textContent = m; toastEl.classList.add("show"); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove("show"), 2000); }
+function applyPrefs() { document.documentElement.style.setProperty("--scale", { s: 0.92, m: 1, l: 1.15 }[PREFS.size] || 1); }
+applyPrefs();
 
-function streakStatus() {
-  const { n, last } = S.streak;
-  if (!last) return 0;
-  const gap = dayNum(today()) - dayNum(last);
-  return gap <= 1 ? n : 0;
+/* ---------- speech ---------- */
+let canSpeak = false; try { canSpeak = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window; } catch (e) {}
+function spokenRef(ref) { return ref.replace(/^1 /, "First ").replace(/^2 /, "Second ").replace(/(\d+):(\d[^]*)$/, (m, ch, vs) => ch + ", verse" + (/[–,]/.test(vs) ? "s " : " ") + vs.replace(/–/g, " through ")); }
+function hear(id) {
+  if (!canSpeak) { toast("Listening is not available in this browser"); return; }
+  const it = BY[id]; try { speechSynthesis.cancel(); } catch (e) {}
+  const txt = spokenRef(it.ref) + ". " + it.text.replace(/[“”"]/g, "").replace(/[‘’]/g, "'").replace(/—/g, ", ");
+  const u = new SpeechSynthesisUtterance(txt); u.rate = PREFS.rate || 0.9; u.lang = "en-US";
+  try { const vs = speechSynthesis.getVoices().filter((v) => /en[-_]US/i.test(v.lang)); const nice = vs.filter((v) => /premium|enhanced|natural|siri|samantha|ava|allison|google us/i.test(v.name))[0] || vs[0]; if (nice) u.voice = nice; } catch (e) {}
+  try { speechSynthesis.speak(u); } catch (e) {}
 }
-function bumpStreak() {
-  const t = today(), { n, last } = S.streak;
-  if (last === t) return;
-  S.streak = { n: last && dayNum(t) - dayNum(last) === 1 ? n + 1 : 1, last: t };
-}
-function schedule(id, ok) {
-  const b = S.box[id] || { b: 0 };
-  const lvl = ok ? Math.min(b.b + 1, INTERVALS.length - 1) : 0;
-  const d = new Date(); d.setDate(d.getDate() + INTERVALS[lvl]);
-  S.box[id] = { b: lvl, due: `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}` };
-}
-function paintStats() { $("#s-streak").textContent = streakStatus(); $("#s-stars").textContent = totalStars(); }
 
-/* ---------- ESV text ---------- */
+/* ---------- router ---------- */
+const VIEWS = {}, ROOT = { today: "home", verses: "library", progress: "progress", about: "about" };
+let tab = "today", stack = [{ v: "home" }];
+const mainEl = document.getElementById("main");
+function cur() { return stack[stack.length - 1]; }
+function go(v, p) { cur().scroll = window.scrollY; stack.push(Object.assign({ v }, p || {})); render(); window.scrollTo(0, 0); }
+function swap(v, p) { stack[stack.length - 1] = Object.assign({ v }, p || {}); render(); window.scrollTo(0, 0); }
+function back() { if (stack.length > 1) { stack.pop(); render(); window.scrollTo(0, cur().scroll || 0); } }
+function setTab(n) { tab = n; stack = [{ v: ROOT[n] }]; render(); window.scrollTo(0, 0); }
+function topbar(t) { return '<header class="topbar"><button class="back" data-act="back">' + ICON.left + "<span>Back</span></button><span class=\"topbar-title\">" + esc(t) + "</span></header>"; }
+function pageHead(eb, t, l) { return '<header class="page-head"><p class="eyebrow">' + esc(eb) + "</p><h1>" + esc(t) + "</h1>" + (l ? '<p class="lede">' + esc(l) + "</p>" : "") + "</header>"; }
+function render() {
+  const c = cur(); mainEl.innerHTML = VIEWS[c.v](c);
+  document.querySelectorAll(".tab").forEach((t) => { if (t.dataset.tab === tab) t.setAttribute("aria-current", "page"); else t.removeAttribute("aria-current"); });
+  mainEl.querySelectorAll("[data-w]").forEach((b) => (b.style.width = b.getAttribute("data-w") + "%"));
+}
+
+/* ---------- shared pieces ---------- */
+function itemRow(it, blurb) {
+  const s = status(it.id);
+  return '<li><button class="row" data-act="verse" data-id="' + it.id + '"><span class="num' + (s.k === "done" ? " done" : "") + '">' + it.n + '</span><span class="row-main"><span class="row-ref">' + esc(it.ref) + '<span class="pill ' + s.k + '">' + s.t + "</span></span>" +
+    (blurb ? '<span class="row-blurb">' + esc(blurb) + "</span>" : '<span class="row-ex">' + esc(it.text) + "</span>") + "</span>" + ICON.right + "</button></li>";
+}
+function weekDots() {
+  let h = '<div class="week">';
+  for (let k = 6; k >= 0; k--) { const n = TODAY - k, on = DAYS[dayKey(n)] > 0, d = new Date(n * 864e5); h += '<div class="' + (on ? "on" : "") + '"><b></b>' + ["S", "M", "T", "W", "T", "F", "S"][d.getUTCDay()] + "</div>"; }
+  return h + "</div>";
+}
+function nextUp(n) { return ITEMS.filter((i) => !ST[i.id]).slice(0, n); }
+function notesHTML(id) {
+  const n = NOTES[id]; if (!n) return "";
+  return '<div class="notes"><details><summary>In the Bible</summary><dl><dt>Who said it</dt><dd>' + esc(n.who) + "</dd><dt>To whom</dt><dd>" + esc(n.to) + "</dd><dt>When</dt><dd>" + esc(n.when) + "</dd><dt>Why</dt><dd>" + esc(n.why) + '</dd></dl></details><details><summary>Live It</summary><p>' + esc(n.live) + "</p></details></div>";
+}
+function lightCard() {
+  const done = ITEMS.filter((i) => status(i.id).k === "done").length;
+  return '<div class="light"><div class="sun"></div><h2>' + (done === ITEMS.length ? "All 77 hidden in your heart" : "Into His Light") + '</h2><p>“Your word is a lamp to my feet and a light to my path.”</p><p class="small" style="margin-top:.3rem">Psalm 119:105 ' + ESV + "</p><p>The path doesn’t end with the last verse. Every word you hide in your heart is light for the road ahead, leading you toward the One who is the Light of the world.</p></div>";
+}
+
+/* ---------- views ---------- */
+VIEWS.home = function () {
+  const due = dueItems(), learning = Object.keys(ST).filter((id) => BY[id]);
+  let h = '<section class="hero"><div class="hero-in"><div class="brand"><img src="icons/mark.png" alt=""><span class="eyebrow" style="color:#fff">Straight Path Devotionals</span></div><h1>Hidden in My Heart</h1><div class="rule"></div><p class="sub">77 of Scripture’s best-loved verses, one at a time.</p><p class="v">“I have stored up your word in my heart, that I might not sin against you.”<b>Psalm 119:11 · ESV</b></p></div></section>';
+  if (due.length) h += '<div class="card" style="margin-top:1rem"><h2>' + due.length + (due.length === 1 ? " verse is" : " verses are") + ' ready to review</h2><p class="small">A few minutes is plenty. Go at your own pace.</p><div class="cta" style="margin:.3rem 0 0"><button class="btn" data-act="session">Start today’s practice</button></div></div>';
+  else if (!learning.length) h += '<div class="card" style="margin-top:1rem"><h2>Choose your first verse</h2><p class="small">Start at Station 1, or jump to any verse in the Verses tab. Tap one to learn it step by step.</p></div>';
+  else h += '<div class="card" style="margin-top:1rem"><h2>You’re all caught up</h2><p class="small">Rest is part of learning. Come back tomorrow, or learn something new.</p></div>';
+  const st = nextUp(3);
+  if (st.length) h += '<h2 class="h2">' + (learning.length ? "Next on the path" : "Good verses to begin with") + '</h2><ul class="rows">' + st.map((i) => itemRow(i)).join("") + "</ul>";
+  if (learning.length) h += '<h2 class="h2">Your verses</h2><ul class="rows">' + learning.map((id) => BY[id]).sort((a, b) => a.n - b.n).map((it) => itemRow(it, dueText(it.id))).join("") + "</ul>";
+  h += '<h2 class="h2">This week</h2><div class="card">' + weekDots() + '<p class="small">No streaks to protect. Any practice on any day counts.</p></div>';
+  return h;
+};
+let FILTER = "all", QUERY = "";
+VIEWS.library = function () {
+  let h = pageHead("All 77 verses", "Verses", "Eleven lines of seven stations. Jump to any verse, any time.");
+  h += '<input class="search" id="q" type="search" placeholder="Search by word or reference" value="' + esc(QUERY) + '" aria-label="Search verses">';
+  h += '<div class="chips">' + [["all", "All"], ["mine", "My verses"], ["short", "Short"], ["done", "Memorized"]].map((f) => '<button class="chip" data-act="filter" data-f="' + f[0] + '" aria-pressed="' + (FILTER === f[0]) + '">' + f[1] + "</button>").join("") + "</div>";
+  return h + '<div id="lib">' + libList() + "</div>";
+};
+function libList() {
+  const q = QUERY.trim().toLowerCase(); let h = "";
+  LINES.forEach((s, li) => {
+    const its = ITEMS.filter((i) => {
+      if (i.sec !== s.id) return false;
+      if (FILTER === "mine" && !ST[i.id]) return false;
+      if (FILTER === "short" && wordCount(i.text) > 22) return false;
+      if (FILTER === "done" && !(ST[i.id] && ST[i.id].box >= 6)) return false;
+      if (q && (i.ref + " " + i.text).toLowerCase().indexOf(q) < 0) return false;
+      return true;
+    });
+    if (its.length) h += '<div class="sec-head"><h2 class="h2">' + esc(s.name) + '</h2><span class="small">Line ' + (li + 1) + "</span></div>" + '<ul class="rows">' + its.map((i) => itemRow(i)).join("") + "</ul>";
+  });
+  if (!h) return '<p class="empty">Nothing matches. ' + (FILTER === "mine" ? "Open a verse and tap “Add to my verses.”" : "Try a different word.") + "</p>";
+  return h + (FILTER === "all" && !q ? lightCard() : "");
+}
+VIEWS.verse = function (c) {
+  const it = BY[c.id], s = status(c.id), mine = !!ST[c.id], i = ITEMS.indexOf(it);
+  let h = topbar(it.ref) + '<header class="page-head"><p class="eyebrow">Station ' + it.n + " · " + esc(SECN[it.sec]) + "</p><h1>" + esc(it.ref) + '</h1><p><span class="pill ' + s.k + '">' + s.t + '</span> <span class="small">' + wordCount(it.text) + " words" + (mine && dueText(c.id) ? " · " + dueText(c.id) : "") + "</span></p></header>";
+  h += '<blockquote class="scripture">' + esc(it.text) + ESV + "</blockquote>";
+  h += '<div class="tools">' + (canSpeak ? '<button class="tool" data-act="hear" data-id="' + c.id + '">' + ICON.phones + "Hear it</button>" : "") + '<button class="tool" data-act="copy" data-id="' + c.id + '">' + ICON.copy + "Copy</button>" + (mine ? '<button class="tool" data-act="remove" data-id="' + c.id + '">Remove from my verses</button>' : '<button class="tool" data-act="add" data-id="' + c.id + '">Add to my verses</button>') + "</div>";
+  h += notesHTML(c.id);
+  const learned = mine && ST[c.id].learned;
+  h += '<div class="cta"><button class="btn" data-act="learn" data-id="' + c.id + '">' + (learned ? "Learn it again, step by step" : "Learn this verse, step by step") + "</button></div>";
+  h += '<h2 class="h2">Practice it</h2><div class="modes">' +
+    '<button class="mode" data-act="drill" data-mode="fill" data-id="' + c.id + '"><b>Fill the blanks</b><span>Tap the missing words.</span></button>' +
+    '<button class="mode" data-act="drill" data-mode="order" data-id="' + c.id + '"><b>Put it in order</b><span>Tap the pieces in the right order.</span></button>' +
+    '<button class="mode" data-act="drill" data-mode="letters" data-id="' + c.id + '"><b>First letters</b><span>Say it aloud with hints.</span></button>' +
+    '<button class="mode" data-act="drill" data-mode="type" data-id="' + c.id + '"><b>Type it</b><span>Write it from memory.</span></button></div>';
+  if (!mine) h += '<p class="small" style="margin-top:.8rem">Add this verse to your list to have it come back for review at the right time.</p>';
+  const prev = ITEMS[i - 1], next = ITEMS[i + 1];
+  h += '<div class="pager">' + (prev ? '<button class="btn ghost small" data-act="goto" data-id="' + prev.id + '">← ' + esc(prev.ref) + "</button>" : "<span></span>") + (next ? '<button class="btn ghost small" data-act="goto" data-id="' + next.id + '">' + esc(next.ref) + " →</button>" : "") + "</div>";
+  return h;
+};
+
+/* ---------- drills ---------- */
+let D = null, L = null, SESS = null;
+function newDrill(mode, id, ctx, opt) {
+  opt = opt || {};
+  const it = BY[id], toks = tokens(it.text), d = { mode, id, ctx, toks, misses: 0, done: false, score: 0, opt, seed: id + ":" + mode + ":" + Math.floor(Math.random() * 1e6) };
+  const r = rng(d.seed);
+  if (mode === "fill") {
+    const idx = []; toks.forEach((t, i) => { if (t.n.length) idx.push(i); });
+    const count = Math.max(1, Math.min(opt.max || 16, Math.round(idx.length * (opt.pct || 0.5))));
+    d.hidden = shuffle(idx, r).slice(0, count).sort((a, b) => a - b);
+    d.filled = {}; d.active = d.hidden[0];
+    d.bank = shuffle(d.hidden.map((i) => ({ i, n: toks[i].n, t: plain(toks[i].t), used: false })), r);
+  } else if (mode === "order") {
+    d.chunks = chunkify(it.text); if (d.chunks.length < 2) d.chunks = it.text.split(" ").reduce((a, w, i) => { if (i % 3 === 0) a.push([]); a[a.length - 1].push(w); return a; }, []).map((x) => x.join(" "));
+    const order = d.chunks.map((_, i) => i); let sh = shuffle(order, r), tries = 0;
+    while (sh.join() === order.join() && tries++ < 5) sh = shuffle(order, r);
+    d.shuf = sh; d.picked = [];
+  } else if (mode === "letters") { d.revealed = false; }
+  return d;
+}
+function finishDrill(score) {
+  D.done = true; D.score = score;
+  if (D.ctx === "session" || (D.ctx === "solo" && ST[D.id] && ST[D.id].learned)) recordResult(D.id, score);
+  else if (D.ctx === "solo") { DAYS[dayKey(TODAY)] = (DAYS[dayKey(TODAY)] || 0) + 1; save(); }
+  if (SESS && D.ctx === "session") SESS.res.push({ id: D.id, score });
+}
+function resultBox(score) {
+  const p = Math.round(score * 100), k = score >= 0.9 ? "good" : (score >= 0.6 ? "ok" : "bad");
+  const msg = score >= 0.9 ? "Wonderful." : (score >= 0.6 ? "Good work." : "Keep going. This is how it sticks.");
+  const sub = score >= 0.9 ? "You have this one." : (score >= 0.6 ? "Close. A little more practice and it will be yours." : "It is fine to look at the verse again and try once more.");
+  return '<div class="res ' + k + '" role="status"><h2>' + msg + " " + p + "%</h2><p>" + sub + "</p></div>";
+}
+function drillBody() {
+  const d = D, it = BY[d.id]; let h = "";
+  if (d.mode === "fill") {
+    h += '<p class="small">Tap a blank to choose it, then tap the word that belongs there.</p><div class="verse-line">';
+    d.toks.forEach((t, i) => {
+      if (d.hidden.indexOf(i) >= 0) {
+        const f = d.filled[i], w = Math.max(2.4, t.n.length * 0.62);
+        h += '<button class="blank' + (f ? " filled" : "") + (!d.done && d.active === i ? " active" : "") + '" style="min-width:' + w + 'rem" data-act="slot" data-i="' + i + '" aria-label="blank ' + (d.hidden.indexOf(i) + 1) + '">' + (f ? esc(plain(t.t)) : "&nbsp;") + "</button>" + (/[^A-Za-z0-9]$/.test(t.t) ? esc(t.t.replace(/^[A-Za-z0-9’']+/, "")) : "") + " ";
+      } else h += '<span class="w">' + esc(t.t) + "</span> ";
+    });
+    h += "</div>";
+    if (!d.done) {
+      h += '<div class="bank">' + d.bank.map((b, k) => '<button class="wc" data-act="pick" data-k="' + k + '"' + (b.used ? " disabled" : "") + ">" + esc(b.t) + "</button>").join("") + "</div>";
+      h += '<div class="cta"><button class="btn ghost small" data-act="hint">Show me this word</button></div>';
+    }
+  } else if (d.mode === "order") {
+    h += '<p class="small">Tap the pieces in the order they belong. The verse builds below.</p><div class="answer" aria-live="polite">' + (d.picked.length ? esc(d.picked.map((i) => d.chunks[i]).join(" ")) : '<span class="small">Your verse appears here…</span>') + "</div>";
+    if (!d.done) {
+      h += '<div class="tiles">' + d.shuf.map((i) => d.picked.indexOf(i) >= 0 ? "" : '<button class="tile" data-act="tile" data-i="' + i + '">' + esc(d.chunks[i]) + "</button>").join("") + "</div>";
+      if (d.picked.length) h += '<div class="cta"><button class="btn ghost small" data-act="undo">Undo last piece</button></div>';
+    }
+  } else if (d.mode === "letters") {
+    if (!d.revealed) {
+      h += '<p class="small">Say the verse out loud, using the first letters to help. Then check yourself.</p><p class="letters">' + d.toks.map((t) => t.n.length ? esc(t.t.charAt(0) === "“" || t.t.charAt(0) === "‘" ? t.t.slice(0, 2) : t.t.charAt(0)) + '<span style="opacity:.35">' + "·".repeat(Math.min(3, Math.max(0, t.n.length - 1))) + "</span>" + esc(t.t.replace(/[A-Za-z0-9’']+/, "").replace(/^.*?([,.;:!?”’]+)$/, "$1").replace(/^[^,.;:!?”’]*$/, "")) : esc(t.t)).join(" ") + '</p><div class="cta"><button class="btn" data-act="reveal">Check myself</button></div>';
+    } else {
+      h += '<blockquote class="scripture">' + esc(it.text) + ESV + "</blockquote>";
+      if (!d.done) h += '<p>How did you do?</p><div class="cta"><button class="btn" data-act="rate" data-s="1">Got it</button><button class="btn ghost" data-act="rate" data-s="0.7">Almost</button><button class="btn ghost" data-act="rate" data-s="0.3">Not yet</button></div>';
+    }
+  } else if (d.mode === "type") {
+    if (!d.done) {
+      h += '<p class="small">Type the verse from memory. Capital letters and punctuation do not matter.</p><textarea class="ta" id="ta" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Type the verse from memory" placeholder="Type here…"></textarea><div class="cta"><button class="btn" data-act="check">Check</button><button class="btn ghost" data-act="peek">I need a hint</button></div>' + (d.peek ? '<p class="letters" style="font-size:1.1rem">' + esc(d.toks.slice(0, 5).map((t) => t.t).join(" ")) + " …</p>" : "");
+    } else h += '<div class="diff">' + d.diffHtml + '</div><p class="small" style="margin-top:.5rem">' + (d.extra ? "You also typed: " + esc(d.extra) : "") + "</p>";
+  }
+  if (d.done) h += resultBox(d.score) + (d.mode !== "type" && d.mode !== "letters" ? '<blockquote class="scripture">' + esc(it.text) + ESV + "</blockquote>" : "");
+  return h;
+}
+function lcsCheck(expected, typed) {
+  const n = expected.length, m = typed.length, dp = []; let i, j;
+  for (i = 0; i <= n; i++) { dp[i] = []; for (j = 0; j <= m; j++) dp[i][j] = 0; }
+  for (i = 1; i <= n; i++) for (j = 1; j <= m; j++) dp[i][j] = expected[i - 1].n === typed[j - 1] ? dp[i - 1][j - 1] + 1 : Math.max(dp[i - 1][j], dp[i][j - 1]);
+  const hit = {}, usedT = {}; i = n; j = m;
+  while (i > 0 && j > 0) { if (expected[i - 1].n === typed[j - 1]) { hit[i - 1] = true; usedT[j - 1] = true; i--; j--; } else if (dp[i - 1][j] >= dp[i][j - 1]) i--; else j--; }
+  return { hit, usedT, lcs: dp[n][m] };
+}
+function doCheck() {
+  const ta = document.getElementById("ta"), raw = ta ? ta.value : "";
+  const typed = raw.replace(/—/g, " ").split(/\s+/).map(norm).filter(Boolean);
+  const exp = D.toks.filter((t) => t.n.length);
+  const r = lcsCheck(exp, typed);
+  const score = typed.length ? r.lcs / Math.max(exp.length, typed.length) : 0;
+  let wi = 0; const html = D.toks.map((t) => { if (!t.n.length) return esc(t.t); const ok = r.hit[wi++]; return '<span class="' + (ok ? "ok" : "miss") + '">' + esc(t.t) + "</span>"; }).join(" ");
+  const extra = raw.replace(/—/g, " ").split(/\s+/).filter((w, k) => norm(w) && !r.usedT[k]);
+  D.diffHtml = html; D.extra = extra.slice(0, 12).join(" ");
+  finishDrill(score);
+}
+VIEWS.drill = function () {
+  const it = BY[D.id], name = { fill: "Fill the blanks", order: "Put it in order", letters: "First letters", type: "Type it" }[D.mode];
+  let h = topbar(name) + '<header class="page-head"><p class="eyebrow">' + (D.ctx === "session" ? "Practice · " + (SESS.i + 1) + " of " + SESS.q.length : name) + "</p><h1>" + esc(it.ref) + '</h1></header><div id="drill">' + drillBody() + "</div>";
+  if (D.done) {
+    if (D.ctx === "session") h += '<div class="cta">' + (SESS.i < SESS.q.length - 1 ? '<button class="btn" data-act="sess-next">Next verse</button>' : '<button class="btn" data-act="sess-end">Finish</button>') + '<button class="btn ghost" data-act="again">Try this one again</button></div>';
+    else h += '<div class="cta"><button class="btn" data-act="again">Practice again</button><button class="btn ghost" data-act="back">Done</button></div>';
+  } else if (D.ctx !== "learn") h += '<div class="cta"><button class="btn ghost small" data-act="switch">Try a different way</button></div>';
+  return h;
+};
+function modeFor(id) { const b = ST[id] ? ST[id].box : 1; return b <= 1 ? "fill" : b === 2 ? "order" : b === 3 ? "letters" : "type"; }
+function startSession() {
+  const q = dueItems().slice(0, 8); if (!q.length) { toast("Nothing is due right now"); return; }
+  SESS = { q, i: 0, res: [] }; D = newDrill(modeFor(q[0]), q[0], "session", { pct: 0.5 }); go("drill");
+}
+VIEWS.sessionEnd = function () {
+  const r = SESS ? SESS.res : [];
+  let h = pageHead("Practice complete", r.length ? "Well done" : "All done", r.length ? "You practiced " + r.length + (r.length === 1 ? " verse" : " verses") + " today." : "");
+  h += '<ul class="rows">' + r.map((x) => { const it = BY[x.id]; return '<li><div class="row nonum"><span class="row-main"><span class="row-ref">' + esc(it.ref) + '</span><span class="row-blurb">' + Math.round(x.score * 100) + "% · " + dueText(x.id) + "</span></span></div></li>"; }).join("") + "</ul>";
+  return h + '<div class="cta"><button class="btn" data-act="tab" data-tab="today">Back to Today</button></div>';
+};
+
+/* ---------- learn flow ---------- */
+const LSTEPS = ["Read and listen", "Say it in pieces", "Fill some blanks", "Fill more blanks", "Type it"];
+VIEWS.learn = function () {
+  const it = BY[L.id];
+  let h = topbar("Learn") + '<header class="page-head"><p class="eyebrow">Step ' + (L.step + 1) + " of 5 · " + LSTEPS[L.step] + "</p><h1>" + esc(it.ref) + "</h1></header>";
+  h += '<div class="steps">' + LSTEPS.map((_, i) => '<i class="' + (i <= L.step ? "on" : "") + '"></i>').join("") + "</div>";
+  if (L.step === 0) {
+    h += '<blockquote class="scripture">' + esc(it.text) + ESV + '</blockquote><p class="prose sm">Read it slowly. Then say it out loud once. Hearing yourself say it helps it stay.</p><div class="tools">' + (canSpeak ? '<button class="tool" data-act="hear" data-id="' + L.id + '">' + ICON.phones + "Hear it</button>" : "") + '</div><div class="cta"><button class="btn" data-act="lnext">I’ve read it aloud</button></div>';
+  } else if (L.step === 1) {
+    const ch = chunkify(it.text), shown = Math.min(L.piece, ch.length);
+    h += '<p class="small">Say each piece aloud as it appears. Then tap to add the next one.</p><div class="scripture" style="font-style:normal">' + ch.map((c, i) => '<span style="' + (i < shown ? "" : "visibility:hidden") + (i === shown - 1 ? ";color:var(--accent)" : "") + '">' + esc(c) + " </span>").join("") + "</div>";
+    h += '<div class="cta">' + (shown < ch.length ? '<button class="btn" data-act="piece">Show next piece (' + shown + " of " + ch.length + ")</button>" : '<button class="btn" data-act="lnext">Now fill some blanks</button>') + '<button class="btn ghost small" data-act="piecereset">Start over</button></div>';
+  } else if (L.step === 4 && L.typing) {
+    h += '<div id="drill">' + drillBody() + "</div>";
+    if (D.done) h += (D.score >= 0.7 ? '<div class="cta"><button class="btn" data-act="ldone">Finish</button></div>' : '<div class="cta"><button class="btn" data-act="lagain">Try again</button><button class="btn ghost" data-act="ldone">Finish and review tomorrow</button></div>');
+  } else {
+    h += '<div id="drill">' + drillBody() + "</div>";
+    if (D.done) h += '<div class="cta"><button class="btn" data-act="lnext">' + (L.step === 3 ? "Last step: type it" : "Continue") + '</button><button class="btn ghost small" data-act="lagain">Try again</button></div>';
+  }
+  return h;
+};
+function enterLearnStep() {
+  if (L.step === 2) D = newDrill("fill", L.id, "learn", { pct: 0.4, max: 14 });
+  else if (L.step === 3) D = newDrill("fill", L.id, "learn", { pct: 0.8, max: 18 });
+  else if (L.step === 4) { D = newDrill("type", L.id, "learn", {}); L.typing = true; }
+  swap("learn");
+}
+
+/* ---------- progress, about ---------- */
+VIEWS.progress = function () {
+  const ids = Object.keys(ST).filter((i) => BY[i]), n = { done: 0, strong: 0, learning: 0, new: 0 };
+  ids.forEach((i) => n[status(i).k]++);
+  const total = Object.keys(DAYS).length;
+  let h = pageHead("How it’s going", "Progress", "Look how far you’ve come. Every verse you learn stays with you.");
+  h += '<div class="stat"><div><b>' + n.done + "</b><span>Memorized</span></div><div><b>" + (n.strong + n.learning + n.new) + "</b><span>In progress</span></div><div><b>" + total + "</b><span>Days practiced</span></div></div>";
+  h += '<h2 class="h2">This week</h2><div class="card">' + weekDots() + "</div>";
+  h += '<h2 class="h2">By line</h2><div class="card">' + LINES.map((s) => {
+    const its = ITEMS.filter((i) => i.sec === s.id), dn = its.filter((i) => ST[i.id] && ST[i.id].box >= 6).length, lr = its.filter((i) => ST[i.id]).length;
+    return '<div><p style="display:flex;justify-content:space-between;gap:.5rem;font-size:.9rem"><span>' + esc(s.name) + '</span><span class="small">' + dn + " memorized · " + lr + " of " + its.length + ' started</span></p><div class="bar"><span data-w="' + Math.round(100 * lr / its.length) + '"></span></div></div>';
+  }).join("") + "</div>";
+  const m = ids.filter((i) => status(i).k === "done");
+  h += '<h2 class="h2">Memorized</h2>' + (m.length ? '<ul class="rows">' + m.map((i) => itemRow(BY[i])).join("") + "</ul>" : '<p class="empty">Your memorized verses will appear here. A verse counts as memorized after you have recalled it correctly several times over a few weeks.</p>');
+  return h + lightCard();
+};
+VIEWS.about = function () {
+  function seg(name, opts, val) { return '<div class="seg" role="group" aria-label="' + name + '">' + opts.map((o) => '<button data-act="' + name + '" data-val="' + o[0] + '" aria-pressed="' + (String(val) === String(o[0])) + '">' + o[1] + "</button>").join("") + "</div>"; }
+  let h = pageHead("Hidden in My Heart", "About", "A free Bible memory app from Straight Path Devotionals.");
+  h += '<div class="card"><h2>Settings</h2><div class="setting"><span class="eyebrow">Text size</span>' + seg("size", [["s", "Smaller"], ["m", "Standard"], ["l", "Larger"]], PREFS.size) + "</div>" + (canSpeak ? '<div class="setting"><span class="eyebrow">Reading speed for “Hear it”</span>' + seg("speed", [[0.75, "Slower"], [0.9, "Normal"], [1.05, "Faster"]], PREFS.rate) + "</div>" : "") + "</div>";
+  h += '<h2 class="h2">How it works</h2><ol class="how-list"><li><b>Learn.</b> Pick any verse and follow five short steps: read it, say it in pieces, fill in blanks, then type it.</li><li><b>Understand.</b> Open “In the Bible” to see who said it, to whom, when and why. Open “Live It” for one way to put it into practice today.</li><li><b>Practice.</b> Four ways keep it fresh: fill the blanks, put it in order, first letters, and typing it from memory.</li><li><b>Review.</b> Verses come back at growing gaps: tomorrow, then in a few days, then weeks. You only review what’s due.</li></ol>';
+  h += '<p class="prose sm" style="margin-top:.8rem">There is no pressure here. Some days you will have energy for a verse; other days a few minutes of reading is enough. Both are good.</p>';
+  h += '<h2 class="h2">Share</h2><div class="cta" style="margin-top:0"><button class="btn" data-act="share">' + ICON.share + 'Share this app</button><a class="btn ghost" href="' + LINK + '" target="_blank" rel="noopener">More free devotionals</a></div>';
+  h += '<h2 class="h2">Your progress</h2><p class="small">Saved only on this device, in this browser. Nothing is sent anywhere.</p><div class="cta"><button class="btn ghost small" data-act="reset">Reset my progress</button></div>';
+  h += '<div class="prose sm" style="margin-top:1.4rem"><p>Free, from <a href="' + LINK + '">Straight Path Devotionals</a>, a 501(c)(3) nonprofit ministry (EIN 43-2669434). Share freely.</p><p>This app is not a replacement for the Bible. These verses are doorways: read the chapters around them.</p><p>The notes were written with the help of AI (Claude, by Anthropic).</p><p>Scripture quotations are from the ESV® Bible (The Holy Bible, English Standard Version®), © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved. <a href="https://www.esv.org/">ESV.org</a></p></div>';
+  return h;
+};
+
+/* ---------- events ---------- */
+document.addEventListener("input", (e) => { if (e.target && e.target.id === "q") { QUERY = e.target.value; const l = document.getElementById("lib"); if (l) l.innerHTML = libList(); } });
+function shake(el) { if (!el) return; el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
+function nextActive() { for (let k = 0; k < D.hidden.length; k++) if (!D.filled[D.hidden[k]]) return D.hidden[k]; return null; }
+let resetArmed = false;
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-act]"); if (!b || !ITEMS.length) return;
+  const a = b.dataset.act, d = b.dataset;
+  switch (a) {
+    case "back": return back();
+    case "tab": return setTab(d.tab);
+    case "verse": return go("verse", { id: d.id });
+    case "goto": return swap("verse", { id: d.id });
+    case "filter": FILTER = d.f; return render();
+    case "hear": return hear(d.id);
+    case "copy": { const it = BY[d.id]; const txt = it.ref + "\n" + it.text + "\n(ESV)"; try { navigator.clipboard.writeText(txt).then(() => toast("Verse copied"), () => toast("Could not copy")); } catch (x) { toast("Could not copy"); } return; }
+    case "add": addItem(d.id); toast("Added to your verses"); return render();
+    case "remove": delete ST[d.id]; save(); toast("Removed"); return render();
+    case "learn": addItem(d.id); L = { id: d.id, step: 0, piece: 1, typing: false }; return go("learn");
+    case "lnext": L.step++; L.piece = 1; return L.step >= 2 ? enterLearnStep() : swap("learn");
+    case "piece": L.piece++; return render();
+    case "piecereset": L.piece = 1; return render();
+    case "lagain": enterLearnStep(); return;
+    case "ldone": {
+      const s = ST[L.id]; s.learned = true; s.box = Math.max(s.box, 1); s.due = TODAY + 1; s.best = Math.max(s.best || 0, D.score || 0); s.last = TODAY; DAYS[dayKey(TODAY)] = (DAYS[dayKey(TODAY)] || 0) + 1; save();
+      toast("Nicely done. It will come back for review tomorrow."); stack.pop(); return swap("verse", { id: L.id });
+    }
+    case "drill": D = newDrill(d.mode, d.id, "solo", { pct: 0.5 }); return go("drill");
+    case "again": D = newDrill(D.mode, D.id, D.ctx, D.opt); return render();
+    case "switch": { const ms = ["fill", "order", "letters", "type"], nm = ms[(ms.indexOf(D.mode) + 1) % 4]; D = newDrill(nm, D.id, D.ctx, D.opt); return render(); }
+    case "session": return startSession();
+    case "sess-next": SESS.i++; D = newDrill(modeFor(SESS.q[SESS.i]), SESS.q[SESS.i], "session", { pct: 0.5 }); return render();
+    case "sess-end": return swap("sessionEnd");
+    case "slot": if (!D.done && !D.filled[+d.i]) { D.active = +d.i; render(); } return;
+    case "pick": {
+      const bk = D.bank[+d.k]; if (!bk || bk.used || D.done) return;
+      if (D.active == null || D.filled[D.active]) D.active = nextActive();
+      if (bk.n === D.toks[D.active].n) { bk.used = true; D.filled[D.active] = true; D.active = nextActive(); if (D.active == null) { finishDrillRender(); return; } return render(); }
+      D.misses++; shake(b); toast("Not that one. Try again."); return;
+    }
+    case "hint":
+      if (D.done) return; if (D.active == null || D.filled[D.active]) D.active = nextActive();
+      for (let k = 0; k < D.bank.length; k++) if (!D.bank[k].used && D.bank[k].n === D.toks[D.active].n) { D.bank[k].used = true; break; }
+      D.misses++; D.filled[D.active] = true; D.active = nextActive(); if (D.active == null) { finishDrillRender(); return; } return render();
+    case "tile": {
+      if (D.done) return; const want = D.picked.length, ci = +d.i;
+      if (D.chunks[ci] === D.chunks[want]) { D.picked.push(ci); if (D.picked.length === D.chunks.length) finishDrill(D.chunks.length / (D.chunks.length + D.misses)); return render(); }
+      D.misses++; shake(b); toast("Not that piece. Try again."); return;
+    }
+    case "undo": D.picked.pop(); return render();
+    case "reveal": D.revealed = true; return render();
+    case "rate": finishDrill(+d.s); return render();
+    case "check": doCheck(); return render();
+    case "peek": { D.peek = true; D.misses++; const tav = document.getElementById("ta") ? document.getElementById("ta").value : ""; render(); const t2 = document.getElementById("ta"); if (t2) t2.value = tav; return; }
+    case "size": PREFS.size = d.val; save(); applyPrefs(); return render();
+    case "speed": PREFS.rate = +d.val; save(); return render();
+    case "share":
+      if (navigator.share) { try { navigator.share({ title: "Hidden in My Heart", text: "A free app to help you hide God’s word in your heart, from Straight Path Devotionals.", url: location.origin + "/" }).catch(() => {}); } catch (x) {} } else { try { navigator.clipboard.writeText(location.origin + "/").then(() => toast("Link copied")); } catch (x) {} } return;
+    case "reset":
+      if (!resetArmed) { resetArmed = true; b.textContent = "Tap again to erase everything"; setTimeout(() => { resetArmed = false; }, 4000); return; }
+      resetArmed = false; ST = {}; DAYS = {}; save(); toast("Progress reset"); return render();
+  }
+});
+function finishDrillRender() { finishDrill(D.hidden.length / (D.hidden.length + D.misses)); render(); }
+
+/* ---------- verse text (ESV, from Crossway's API via /api/esv) ---------- */
+let TEXT = (() => { try { return JSON.parse(localStorage.getItem("himh1:text") || "{}"); } catch (e) { return {}; } })();
 async function loadText() {
   if (STATIONS.every((s) => TEXT[s.id])) return true;
   try {
-    const r = await fetch("/api/esv");
-    const j = await r.json();
+    const r = await fetch("/api/esv"); const j = await r.json();
     if (!r.ok || !j.texts) throw new Error(j.error || "failed");
-    TEXT = { ...TEXT, ...j.texts }; store.set("text", TEXT);
-    return STATIONS.some(has) ? true : false;
+    TEXT = Object.assign({}, TEXT, j.texts);
+    try { localStorage.setItem("himh1:text", JSON.stringify(TEXT)); } catch (e) {}
+    return STATIONS.some((s) => TEXT[s.id]) ? true : "key";
   } catch (e) { return e.message === "missing_key" ? "key" : false; }
 }
-
-/* ---------- words ---------- */
-const words = (id) => (TEXT[id] || "").split(" ").filter(Boolean);
-const letterOf = (w) => { const m = w.normalize("NFD").match(/[a-z0-9]/i); return m ? m[0].toLowerCase() : null; };
-const lettersOnly = (w) => w.replace(/[^a-z0-9’']/gi, "");
-
-/* ---------- small effects ---------- */
-function toast(msg) { const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; document.body.append(t); setTimeout(() => t.remove(), 1600); }
-function confetti() {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const box = $("#confetti"), cols = ["#C8862E", "#E7B766", "#AD5A2E", "#F3E4C7", "#9C5A1E"];
-  for (let i = 0; i < 60; i++) {
-    const c = document.createElement("i");
-    c.style.left = Math.random() * 100 + "vw"; c.style.background = cols[i % cols.length];
-    c.style.animationDelay = Math.random() * .5 + "s"; c.style.animationDuration = 1.4 + Math.random() + "s";
-    box.append(c); setTimeout(() => c.remove(), 3200);
-  }
-}
-function shake(el) { el.classList.remove("shake"); void el.offsetWidth; el.classList.add("shake"); }
-function buzz(ms = 30) { try { navigator.vibrate && navigator.vibrate(ms); } catch {} }
-const heartsHTML = (h) => "♥".repeat(h) + `<i>${"♥".repeat(3 - h)}</i>`;
-const starsHTML = (n) => "★".repeat(n) + `<i>${"★".repeat(3 - n)}</i>`;
-
-
-/* ---------- In the Bible / Live It ---------- */
-function notesHTML(id, open = false) {
-  const n = NOTES[id]; if (!n) return "";
-  return `<div class="notes">
-    <details ${open ? "open" : ""}><summary>In the Bible</summary>
-      <dl><dt>Who said it</dt><dd>${esc(n.who)}</dd><dt>To whom</dt><dd>${esc(n.to)}</dd>
-      <dt>When</dt><dd>${esc(n.when)}</dd><dt>Why</dt><dd>${esc(n.why)}</dd></dl></details>
-    <details ${open ? "open" : ""}><summary>Live It</summary><p>${esc(n.live)}</p></details></div>`;
-}
-
-/* ---------- home ---------- */
-function home() {
-  const done = learned().length, ni = nextIndex(), d = due().length;
-  const nextBtn = ni === null
-    ? (done < 77 && !STATIONS.every(has) ? `<p class="small">More stations are on the way. Keep your verses fresh with Daily Review!</p>` : `<button class="btn wide" data-go="review">Keep it fresh: review</button>`)
-    : `<button class="btn wide" data-play="${ni}">${done ? "Continue" : "Start"}: Station ${ni + 1} · ${STATIONS[ni].ref}</button>`;
-  let html = `
-  <section class="hero">
-    <h1>${done === 77 ? "All 77 hidden in your heart!" : "77 verses. One station at a time."}</h1>
-    <p>“I have stored up your word in my heart…” — Psalm 119:11 <span class="esv">ESV</span></p>
-    <div class="progress"><i style="width:${(done / 77) * 100}%"></i></div>
-    <div class="small" style="margin-bottom:14px">${done} of 77 stations · ${totalStars()} of 231 stars</div>
-    ${nextBtn}
-  </section>
-  <section class="modes">
-    <button class="mode" data-go="review"><span class="ic">↻</span><b>Daily Review ${d ? `<span class="badge">${d}</span>` : ""}</b><span>${d ? "Verses ready to refresh" : done ? "All caught up" : "Unlocks after station 1"}</span></button>
-    <button class="mode" data-go="rush"><span class="ic">⏱</span><b>Reference Rush</b><span>${S.best ? `Best: ${S.best}` : "60-second challenge"}</span></button>
-  </section>
-  <div class="track">`;
-  LINES.forEach((line, li) => {
-    const sts = STATIONS.filter((s) => s.line === li);
-    const full = sts.every((s) => starsOf(s.id));
-    html += `<div class="sign"><div class="small">Line ${li + 1} of 11</div><h2>${esc(line.name)}</h2><p>${esc(line.blurb)}</p>${full ? `<div class="done">✓ Line complete</div>` : ""}</div>`;
-    html += `<div class="stops">` + sts.map((s) => {
-      const i = s.n - 1, st = starsOf(s.id), open = isOpen(i);
-      const cls = st ? "done" : open ? "open" + (i === ni ? " next" : "") : "locked";
-      return `<div class="stop ${cls}">
-        <button class="node" ${open ? `data-play="${i}"` : "disabled"} aria-label="Station ${s.n}, ${esc(s.ref)}${open ? "" : has(s) ? ", locked" : ", coming soon"}">${open ? s.n : "🔒"}</button>
-        <div class="lbl"><b>${esc(s.ref)}</b><span class="st">${has(s) ? starsHTML(st) : "Coming soon"}</span></div></div>`;
-    }).join("") + `</div>`;
-  });
-  html += `<div class="end"><div class="sunrise"></div><h2>Into His Light</h2><p class="verse" style="font-size:18px;margin:8px auto;max-width:420px">“Your word is a lamp to my feet and a light to my path.”</p><p class="small">Psalm 119:105 <span class="esv">ESV</span></p><p class="small" style="max-width:420px;margin:10px auto 0">The track doesn’t stop here. Every verse you hide in your heart is light for the road ahead, leading you toward the One who is the Light of the world.</p></div></div>
-  <footer class="foot"><button class="linkbtn" data-go="about">About, ESV notice &amp; settings</button><br>A free app from <a href="https://straightpathdevotionals.org">Straight Path Devotionals</a></footer>`;
-  app.innerHTML = html;
-  scrollTo(0, 0);
-}
-
-/* ---------- a station: 5 steps ---------- */
-// read → build (chunks) → fill (blanks) → recall (first letters) → which reference?
-function station(i, opts = {}) {
-  const s = STATIONS[i], W = words(s.id);
-  const steps = opts.steps || ["read", "build", "fill", "recall", "ref"];
-  const G = { s, W, steps, k: 0, hearts: 3, mistakes: 0, review: !!opts.review, onDone: opts.onDone };
-  run(G);
-}
-function frame(G, inner) {
-  const pct = (G.k / G.steps.length) * 100;
-  app.innerHTML = `<div class="playtop"><button class="x" aria-label="Quit" data-quit>×</button>
-    <div class="progress"><i style="width:${pct}%"></i></div><span class="hearts" aria-label="${G.hearts} hearts">${heartsHTML(G.hearts)}</span></div>${inner}`;
-  $("[data-quit]").onclick = () => (G.review ? G.onDone(null) : home());
-  scrollTo(0, 0);
-}
-function miss(G, el) {
-  G.mistakes++; buzz(60); if (el) shake(el);
-  if (G.hearts > 0) { G.hearts--; const h = $(".hearts"); if (h) h.innerHTML = heartsHTML(G.hearts); }
-}
-function next(G) { G.k++; run(G); }
-function run(G) {
-  if (G.k >= G.steps.length) return finish(G);
-  ({ read, build, fill, recall, ref: whichRef })[G.steps[G.k]](G);
-}
-
-function read(G) {
-  frame(G, `<div class="task">Step 1 · Read it</div><div class="ref">${esc(G.s.ref)} <span class="esv">ESV</span></div>
-    <div class="card"><div class="verse big">${esc(TEXT[G.s.id])}</div></div>
-    <p class="hint">Read it out loud twice. Notice the first few words: they unlock the rest.</p>
-    ${notesHTML(G.s.id)}
-    <div class="row">${"speechSynthesis" in window ? `<button class="btn ghost" id="listen">🔊 Listen</button>` : ""}<button class="btn" id="go">I’ve read it</button></div>`);
-  $("#go").onclick = () => next(G);
-  const l = $("#listen");
-  if (l) l.onclick = () => { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(`${G.s.ref.replace("–", " through ")}. ${TEXT[G.s.id]}`); u.rate = .92; speechSynthesis.speak(u); };
-}
-
-function build(G) {
-  const W = G.W, size = Math.max(2, Math.ceil(W.length / 7));
-  const chunks = []; for (let i = 0; i < W.length; i += size) chunks.push(W.slice(i, i + size).join(" "));
-  let at = 0;
-  frame(G, `<div class="task">Step 2 · Build the verse</div><div class="ref">${esc(G.s.ref)} <span class="esv">ESV</span></div>
-    <div class="card built" id="built"><span class="ph">Tap the pieces in order…</span></div>
-    <div class="tiles">${shuffle(chunks.map((c, i) => [c, i])).map(([c, i]) => `<button class="tile" data-i="${i}">${esc(c)}</button>`).join("")}</div>`);
-  const built = $("#built");
-  app.querySelectorAll(".tile").forEach((b) => b.onclick = () => {
-    // identical chunks are interchangeable
-    if (chunks[+b.dataset.i] !== chunks[at]) return miss(G, b);
-    if (at === 0) built.innerHTML = "";
-    built.insertAdjacentHTML("beforeend", `<span class="got">${esc(chunks[at])} </span>`);
-    b.classList.add("used"); at++; buzz(10);
-    if (at === chunks.length) setTimeout(() => next(G), 650);
-  });
-}
-
-function fill(G) {
-  const W = G.W;
-  const elig = W.map((w, i) => [w, i]).filter(([w]) => lettersOnly(w).length >= 3);
-  const pick = new Set(sample(elig, Math.max(2, Math.round(elig.length * .4))).map(([, i]) => i));
-  const order = [...pick].sort((a, b) => a - b);
-  let at = 0;
-  frame(G, `<div class="task">Step 3 · Fill the gaps</div><div class="ref">${esc(G.s.ref)} <span class="esv">ESV</span></div>
-    <div class="card verse" id="v">${W.map((w, i) => pick.has(i) ? `<span class="blank" data-b="${i}">${esc(w)}</span>` : `<span class="w">${esc(w)}</span>`).join(" ")}</div>
-    <div class="tiles">${shuffle(order).map((i) => `<button class="tile" data-i="${i}">${esc(lettersOnly(W[i]))}</button>`).join("")}</div>`);
-  const mark = () => app.querySelectorAll(".blank").forEach((b) => b.classList.toggle("cur", +b.dataset.b === order[at]));
-  mark();
-  app.querySelectorAll(".tile").forEach((b) => b.onclick = () => {
-    const want = order[at];
-    if (lettersOnly(W[+b.dataset.i]).toLowerCase() !== lettersOnly(W[want]).toLowerCase()) return miss(G, b);
-    const bl = $(`[data-b="${want}"]`); bl.outerHTML = `<span class="got">${esc(W[want])}</span>`;
-    b.classList.add("used"); at++; buzz(10); mark();
-    if (at === order.length) setTimeout(() => next(G), 700);
-  });
-}
-
-function recall(G) {
-  const W = G.W;
-  let at = 0, wrongHere = 0;
-  const KEYS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
-  frame(G, `<div class="task">Step ${G.review ? 1 : 4} · Say it from memory</div><div class="ref">${esc(G.s.ref)} <span class="esv">ESV</span></div>
-    <p class="hint">Type the <b>first letter</b> of each word.</p>
-    <div class="card verse" id="v">${W.map((w, i) => letterOf(w) ? `<span class="blank" data-b="${i}">${esc(w)}</span>` : `<span class="w" data-b="${i}">${esc(w)}</span>`).join(" ")}</div>
-    <div class="kb">${KEYS.map((r, ri) => `<div class="kr">${[...r].map((c) => `<button data-k="${c}">${c.toUpperCase()}</button>`).join("")}${ri === 2 ? `<button class="hintkey" data-hint>Hint</button>` : ""}</div>`).join("")}</div>`);
-  const skip = () => { while (at < W.length && !letterOf(W[at])) at++; };
-  const mark = () => { skip(); app.querySelectorAll(".blank").forEach((b) => b.classList.toggle("cur", +b.dataset.b === at)); };
-  const reveal = (cls) => {
-    const el = $(`[data-b="${at}"]`); el.className = cls; el.removeAttribute("data-b"); at++; wrongHere = 0; mark();
-    if (at >= W.length) { cleanup(); setTimeout(() => next(G), 700); }
-  };
-  const press = (c) => {
-    if (at >= W.length) return;
-    if (c === letterOf(W[at])) { buzz(8); return reveal("got"); }
-    wrongHere++; miss(G, $("#v"));
-    if (wrongHere >= 2) reveal("missed");
-  };
-  const onKey = (e) => { if (/^[a-z0-9]$/i.test(e.key)) press(e.key.toLowerCase()); };
-  const cleanup = () => removeEventListener("keydown", onKey);
-  addEventListener("keydown", onKey);
-  $("[data-quit]").addEventListener("click", cleanup);
-  app.querySelectorAll("[data-k]").forEach((b) => b.onclick = () => press(b.dataset.k));
-  $("[data-hint]").onclick = () => { miss(G); reveal("missed"); };
-  mark();
-}
-
-function refChoices(s, pool) {
-  const others = sample(pool.filter((x) => x.id !== s.id), 3);
-  if (others.length < 3) others.push(...sample(STATIONS.filter((x) => x.id !== s.id && !others.includes(x)), 3 - others.length));
-  return shuffle([s, ...others]);
-}
-function whichRef(G) {
-  const W = G.W, opts = refChoices(G.s, STATIONS.filter((x) => x.line === G.s.line));
-  frame(G, `<div class="task">Last step · Where is it found?</div>
-    <div class="card"><div class="verse">${esc(W.slice(0, 14).join(" "))}${W.length > 14 ? "…" : ""}</div><div class="esvline">ESV</div></div>
-    <div class="choices">${opts.map((o) => `<button class="choice" data-id="${o.id}">${esc(o.ref)}</button>`).join("")}</div>`);
-  app.querySelectorAll(".choice").forEach((b) => b.onclick = () => {
-    if (b.dataset.id === G.s.id) { b.classList.add("right"); buzz(10); setTimeout(() => next(G), 600); }
-    else { b.classList.add("wrong"); b.disabled = true; miss(G, b); }
-  });
-}
-
-function finish(G) {
-  const stars = Math.max(1, G.hearts);
-  if (G.review) return G.onDone(G.hearts >= 2);
-  const first = !starsOf(G.s.id), prev = starsOf(G.s.id);
-  S.stars[G.s.id] = Math.max(prev, stars);
-  schedule(G.s.id, stars >= 2);
-  bumpStreak(); save();
-  const li = G.s.line, lineDone = STATIONS.filter((x) => x.line === li).every((x) => starsOf(x.id));
-  const justFinishedLine = first && lineDone;
-  confetti();
-  const praise = ["Well done!", "Beautiful!", "It’s in there now!", "Keep going!"][stars] || "Well done!";
-  const i = G.s.n - 1, more = i + 1 < 77;
-  app.innerHTML = `<div class="result">
-    <div class="small">Station ${G.s.n} of 77</div>
-    <div class="bigstars">${starsHTML(stars)}</div>
-    <h2>${justFinishedLine ? `${esc(LINES[li].name)} line complete!` : praise}</h2>
-    <p class="small">${stars === 3 ? "Perfect run, no hearts lost." : stars === 2 ? "Just one slip. Try again for three stars?" : "You made it! Replay any time for more stars."}</p>
-    <div class="card"><div class="ref">${esc(G.s.ref)} <span class="esv">ESV</span></div><div class="verse">${esc(TEXT[G.s.id])}</div></div>
-    <div style="text-align:left">${notesHTML(G.s.id)}</div>
-    <div class="row">${stars < 3 ? `<button class="btn ghost" data-play="${i}">Replay</button>` : `<button class="btn ghost" data-go="home">Map</button>`}
-    ${more ? `<button class="btn" data-play="${i + 1}">Next station →</button>` : `<button class="btn" data-go="home">Finish</button>`}</div></div>`;
-  if (justFinishedLine) setTimeout(confetti, 700);
-}
-
-/* ---------- daily review ---------- */
-function review() {
-  const list = sample(due(), 5);
-  if (!learned().length) return notice("Finish your first station, then come back here to keep verses fresh.");
-  if (!list.length) return notice("All caught up! Every verse you’ve learned is fresh. Come back tomorrow, or replay any station for more stars.");
-  let k = 0, good = 0;
-  const step = () => {
-    if (k >= list.length) {
-      bumpStreak(); save(); confetti();
-      app.innerHTML = `<div class="result"><div class="bigstars">☀</div><h2>Review done!</h2>
-        <p class="small">${good} of ${list.length} remembered well. The ones you missed will come back sooner.</p>
-        <button class="btn wide" data-go="home">Back to the map</button></div>`;
-      return;
-    }
-    station(STATIONS.indexOf(list[k]), { review: true, steps: ["recall", "ref"], onDone: (ok) => {
-      if (ok === null) return home();
-      schedule(list[k].id, ok); if (ok) good++; k++; save(); step();
-    } });
-  };
-  step();
-}
-function notice(msg) {
-  app.innerHTML = `<div class="notice"><p>${msg}</p><button class="btn" data-go="home">Back to the map</button></div>`;
-}
-
-/* ---------- reference rush ---------- */
-function rush() {
-  let pool = learned(); if (pool.length < 7) pool = STATIONS.slice(0, Math.max(7, nextIndex() || 7)).filter(has);
-  if (pool.length < 2) return notice("Reference Rush opens once a few verses are ready.");
-  app.innerHTML = `<div class="notice"><h2>Reference Rush</h2><p>60 seconds. See a verse, tap where it’s found.<br>Right answers +1. Wrong answers cost 3 seconds.</p>
-    <p class="small">${S.best ? `Your best: ${S.best}` : "Set your first score!"}</p>
-    <div class="row"><button class="btn ghost" data-go="home">Back</button><button class="btn" id="go">Go!</button></div></div>`;
-  $("#go").onclick = () => {
-    let score = 0, left = 60, last = null, over = false;
-    const tick = setInterval(() => { left--; const t = $("#t"); if (t) t.textContent = Math.max(0, left); if (left <= 0) end(); }, 1000);
-    const end = () => {
-      if (over) return; over = true; clearInterval(tick);
-      const best = score > S.best; if (best) { S.best = score; save(); confetti(); }
-      app.innerHTML = `<div class="result"><div class="bigstars">${score}</div><h2>${best ? "New best!" : "Time!"}</h2>
-        <p class="small">Best: ${S.best}</p><div class="row"><button class="btn ghost" data-go="home">Map</button><button class="btn" data-go="rush">Again</button></div></div>`;
-    };
-    const q = () => {
-      if (over) return;
-      let s; do { s = pool[Math.floor(Math.random() * pool.length)]; } while (pool.length > 1 && s === last); last = s;
-      const W = words(s.id), start = W.length > 12 ? Math.floor(Math.random() * (W.length - 10)) : 0;
-      app.innerHTML = `<div class="playtop"><button class="x" data-go="home" aria-label="Quit">×</button><span class="timer">⏱ <span id="t">${left}</span>s</span><span style="flex:1"></span><span class="timer">★ ${score}</span></div>
-        <div class="card"><div class="verse">${start ? "…" : ""}${esc(W.slice(start, start + 12).join(" "))}${start + 12 < W.length ? "…" : ""}</div><div class="esvline">ESV</div></div>
-        <div class="choices">${refChoices(s, pool.length >= 4 ? pool : STATIONS).map((o) => `<button class="choice" data-id="${o.id}">${esc(o.ref)}</button>`).join("")}</div>`;
-      $("[data-go]").addEventListener("click", () => { over = true; clearInterval(tick); });
-      app.querySelectorAll(".choice").forEach((b) => b.onclick = () => {
-        if (b.dataset.id === s.id) { score++; b.classList.add("right"); buzz(10); setTimeout(q, 250); }
-        else { b.classList.add("wrong"); b.disabled = true; left = Math.max(0, left - 3); buzz(60); if (left <= 0) end(); }
-      });
-    };
-    q();
-  };
-}
-
-/* ---------- about ---------- */
-function about() {
-  app.innerHTML = `<div class="about">
-    <button class="linkbtn" data-go="home">← Back to the map</button>
-    <h2>About Hidden in My Heart</h2>
-    <p>Seventy-seven of the best-loved verses in Scripture, laid out like stations along a straight track. Each station walks you from reading a verse to saying it from memory, then Daily Review brings it back just before you’d forget it.</p>
-    <p>Hidden in My Heart is free, from <a href="https://straightpathdevotionals.org">Straight Path Devotionals</a>, a 501(c)(3) nonprofit ministry. Your progress stays on this device. Share freely.</p>
-    <p>It isn’t a replacement for the Bible: these verses are doorways. Read the chapters around them.</p>
-    <h2>Scripture</h2>
-    <p class="small">Scripture quotations are from the ESV® Bible (The Holy Bible, English Standard Version®), © 2001 by Crossway, a publishing ministry of Good News Publishers. Used by permission. All rights reserved. Text provided by the <a href="https://api.esv.org/">ESV API</a>. Read more at <a href="https://www.esv.org/">ESV.org</a>.</p>
-    <h2>Settings</h2>
-    <p><button class="btn ghost" id="reset">Reset all progress</button></p>
-  </div>`;
-  $("#reset").onclick = () => { if (confirmReset()) { S = { stars: {}, box: {}, streak: { n: 0, last: null }, best: 0, unlockAll: false }; save(); home(); toast("Progress reset"); } };
-}
-let resetArmed = false;
-function confirmReset() { // two taps instead of a browser dialog
-  if (resetArmed) return true;
-  resetArmed = true; $("#reset").textContent = "Tap again to erase everything"; setTimeout(() => { resetArmed = false; const r = $("#reset"); if (r) r.textContent = "Reset all progress"; }, 4000);
-  return false;
-}
-
-/* ---------- routing ---------- */
-document.addEventListener("click", (e) => {
-  const p = e.target.closest("[data-play]"), g = e.target.closest("[data-go]");
-  if (p) station(+p.dataset.play);
-  else if (g) ({ home, review, rush, about })[g.dataset.go]();
-});
-
 (async function start() {
-  paintStats();
-  app.innerHTML = `<div class="notice"><p>Loading the verses…</p></div>`;
   const ok = await loadText();
-  if (ok === true) return home();
-  app.innerHTML = `<div class="notice"><p>${ok === "key"
-    ? "The verse text isn’t connected yet. (Site owner: add the ESV_API_KEY setting in Netlify.)"
-    : "The verses need an internet connection the first time. After that they’re saved on your device."}</p>
-    <button class="btn" onclick="location.reload()">Try again</button></div>`;
+  if (ok === true) {
+    ITEMS = STATIONS.filter((s) => TEXT[s.id]).map((s) => ({ id: s.id, ref: s.ref, n: s.n, sec: LINES[s.line].id, text: TEXT[s.id] }));
+    ITEMS.forEach((i) => (BY[i.id] = i));
+    return render();
+  }
+  mainEl.innerHTML = '<div class="notice"><p>' + (ok === "key" ? "The verses are on their way. Please check back soon." : "The verses need an internet connection the first time. After that they’re saved on your device.") + '</p><button class="btn" onclick="location.reload()">Try again</button></div>';
 })();
-
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js"));
