@@ -32,6 +32,27 @@ const OPTS = {
 
 const clean = (t) => String(t || "").replace(/\s+/g, " ").trim();
 
+// esv.org cross-reference letters that happened to form real words, so the
+// paste cleaner could not catch them. Keyed by station so nothing else changes.
+const PASTE_FIXES = {
+  "rom8-28": { sall: "all" },
+  "jn1-1": { ethe: "the" },
+  "heb4-12": { factive: "active" },
+  "gal5-22": { glove: "love" },
+  "acts1-8": { rend: "end" },
+};
+function fixPasted(texts) {
+  const out = { ...texts };
+  for (const [id, map] of Object.entries(PASTE_FIXES)) {
+    if (!out[id]) continue;
+    out[id] = out[id].split(" ").map((w) => {
+      const m = w.match(/^([“‘"(]*)([A-Za-z]+)(.*)$/);
+      return m && map[m[2]] ? m[1] + map[m[2]] + m[3] : w;
+    }).join(" ");
+  }
+  return out;
+}
+
 async function ask(key, refs) {
   const url = "https://api.esv.org/v3/passage/text/?" +
     new URLSearchParams({ q: refs.map(apiRef).join("; "), ...OPTS });
@@ -45,7 +66,7 @@ export default async () => {
   const key = Netlify.env.get("ESV_API_KEY");
   if (!key) {
     const pasted = await getStore("verse-text").get("texts", { type: "json" });
-    if (pasted && Object.keys(pasted).length) return Response.json({ texts: pasted }, { headers: CACHE });
+    if (pasted && Object.keys(pasted).length) return Response.json({ texts: fixPasted(pasted) }, { headers: CACHE });
     return Response.json({ error: "missing_key" }, { status: 503 });
   }
 
