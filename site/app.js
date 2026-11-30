@@ -421,13 +421,24 @@ async function loadText() {
     return STATIONS.some((s) => TEXT[s.id]) ? true : "key";
   } catch (e) { return e.message === "missing_key" ? "key" : false; }
 }
+function buildItems() {
+  ITEMS = STATIONS.filter((s) => TEXT[s.id]).map((s) => ({ id: s.id, ref: s.ref, n: s.n, sec: LINES[s.line].id, text: TEXT[s.id] }));
+  BY = {}; ITEMS.forEach((i) => (BY[i.id] = i));
+}
+// Always check for updated text (e.g. after the owner re-saves cleaned verses) and refresh quietly.
+async function refreshText() {
+  try {
+    const r = await fetch("/api/esv", { cache: "no-store" }); const j = await r.json();
+    if (!r.ok || !j.texts) return;
+    if (JSON.stringify(j.texts) === JSON.stringify(TEXT)) return;
+    TEXT = j.texts; try { localStorage.setItem("himh1:text", JSON.stringify(TEXT)); } catch (e) {}
+    const onDrill = ["drill", "learn"].includes(cur().v);
+    buildItems(); if (!onDrill) render();
+  } catch (e) {}
+}
 (async function start() {
   const ok = await loadText();
-  if (ok === true) {
-    ITEMS = STATIONS.filter((s) => TEXT[s.id]).map((s) => ({ id: s.id, ref: s.ref, n: s.n, sec: LINES[s.line].id, text: TEXT[s.id] }));
-    ITEMS.forEach((i) => (BY[i.id] = i));
-    return render();
-  }
+  if (ok === true) { buildItems(); render(); refreshText(); return; }
   mainEl.innerHTML = '<div class="notice"><p>' + (ok === "key" ? "The verses are on their way. Please check back soon." : "The verses need an internet connection the first time. After that they’re saved on your device.") + '</p><button class="btn" onclick="location.reload()">Try again</button></div>';
 })();
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js"));
