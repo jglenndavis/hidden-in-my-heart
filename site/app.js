@@ -19,9 +19,10 @@ let TEXT = store.get("text", {});
 const save = () => { store.set("state", S); paintStats(); };
 const starsOf = (id) => S.stars[id] || 0;
 const totalStars = () => Object.values(S.stars).reduce((a, b) => a + b, 0);
-const learned = () => STATIONS.filter((s) => starsOf(s.id) > 0);
-const isOpen = (i) => S.unlockAll || i === 0 || starsOf(STATIONS[i - 1].id) > 0;
-const nextIndex = () => { const i = STATIONS.findIndex((s) => !starsOf(s.id)); return i < 0 ? null : i; };
+const has = (s) => !!TEXT[s.id];
+const learned = () => STATIONS.filter((s) => starsOf(s.id) > 0 && has(s));
+const isOpen = (i) => has(STATIONS[i]) && (S.unlockAll || i === 0 || starsOf(STATIONS[i - 1].id) > 0);
+const nextIndex = () => { const i = STATIONS.findIndex((s) => !starsOf(s.id)); return i < 0 || !has(STATIONS[i]) ? null : i; };
 const INTERVALS = [1, 2, 4, 7, 14, 30, 60];
 const due = () => learned().filter((s) => { const b = S.box[s.id]; return !b || dayNum(b.due) <= dayNum(today()); });
 
@@ -51,8 +52,8 @@ async function loadText() {
     const r = await fetch("/api/esv");
     const j = await r.json();
     if (!r.ok || !j.texts) throw new Error(j.error || "failed");
-    TEXT = j.texts; store.set("text", TEXT);
-    return true;
+    TEXT = { ...TEXT, ...j.texts }; store.set("text", TEXT);
+    return STATIONS.some(has) ? true : false;
   } catch (e) { return e.message === "missing_key" ? "key" : false; }
 }
 
@@ -82,7 +83,7 @@ const starsHTML = (n) => "★".repeat(n) + `<i>${"★".repeat(3 - n)}</i>`;
 function home() {
   const done = learned().length, ni = nextIndex(), d = due().length;
   const nextBtn = ni === null
-    ? `<button class="btn wide" data-go="review">Keep it fresh: review</button>`
+    ? (done < 77 && !STATIONS.every(has) ? `<p class="small">More stations are on the way. Keep your verses fresh with Daily Review!</p>` : `<button class="btn wide" data-go="review">Keep it fresh: review</button>`)
     : `<button class="btn wide" data-play="${ni}">${done ? "Continue" : "Start"}: Station ${ni + 1} · ${STATIONS[ni].ref}</button>`;
   let html = `
   <section class="hero">
@@ -105,8 +106,8 @@ function home() {
       const i = s.n - 1, st = starsOf(s.id), open = isOpen(i);
       const cls = st ? "done" : open ? "open" + (i === ni ? " next" : "") : "locked";
       return `<div class="stop ${cls}">
-        <button class="node" ${open ? `data-play="${i}"` : "disabled"} aria-label="Station ${s.n}, ${esc(s.ref)}${open ? "" : ", locked"}">${open ? s.n : "🔒"}</button>
-        <div class="lbl"><b>${esc(s.ref)}</b><span class="st">${starsHTML(st)}</span></div></div>`;
+        <button class="node" ${open ? `data-play="${i}"` : "disabled"} aria-label="Station ${s.n}, ${esc(s.ref)}${open ? "" : has(s) ? ", locked" : ", coming soon"}">${open ? s.n : "🔒"}</button>
+        <div class="lbl"><b>${esc(s.ref)}</b><span class="st">${has(s) ? starsHTML(st) : "Coming soon"}</span></div></div>`;
     }).join("") + `</div>`;
   });
   html += `<div class="end"><div class="sunrise"></div><h2>The end of the line</h2><p class="small">…and the start of a life with His Word in your heart.</p></div></div>
@@ -283,7 +284,8 @@ function notice(msg) {
 
 /* ---------- reference rush ---------- */
 function rush() {
-  let pool = learned(); if (pool.length < 7) pool = STATIONS.slice(0, Math.max(7, nextIndex() || 7));
+  let pool = learned(); if (pool.length < 7) pool = STATIONS.slice(0, Math.max(7, nextIndex() || 7)).filter(has);
+  if (pool.length < 2) return notice("Reference Rush opens once a few verses are ready.");
   app.innerHTML = `<div class="notice"><h2>Reference Rush</h2><p>60 seconds. See a verse, tap where it’s found.<br>Right answers +1. Wrong answers cost 3 seconds.</p>
     <p class="small">${S.best ? `Your best: ${S.best}` : "Set your first score!"}</p>
     <div class="row"><button class="btn ghost" data-go="home">Back</button><button class="btn" id="go">Go!</button></div></div>`;
